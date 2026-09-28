@@ -1,6 +1,6 @@
 # Development status
 
-Short, current continuation notes. The requirements and product vision are in
+Short, current development status. The requirements and product vision are in
 [`docs/project-brief.md`](project-brief.md); the first-handoff audit is in
 [`docs/development-handoff.md`](development-handoff.md). This file is the up-to-date entry point.
 
@@ -20,7 +20,7 @@ Short, current continuation notes. The requirements and product vision are in
 ## Current branch and state
 
 - Branch: **`master`**, remote `origin`
-  (github.com/gv1shnu/traffic). Repo default branch is `main`.
+  (github.com/gv1shnu/traffic). This is the repository's default branch.
 - Baseline verified and committed; two substantive changes landed this cycle:
   1. **VFR timestamp fix** — `detect_and_track` now reads each frame's real presentation
      time (`CAP_PROP_POS_MSEC`) instead of a uniform `index/fps` grid, so
