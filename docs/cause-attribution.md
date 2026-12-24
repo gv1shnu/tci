@@ -14,8 +14,8 @@ The candidate score combines temporal precedence, downstream position, approxima
 
 Detectors often miss a broken-down vehicle, and trackers renumber it each time something passes in front. Three steps deal with that:
 
-1. **Stopped-object finder** (`packages/vision/stopped.py`). Every five seconds of video is reduced to one median image, in which moving traffic disappears. Anything that appears in these images and stays for 30 seconds has stopped, whatever it is and however dark the scene.
-2. **One continuous track** (`packages/tracking/stopped.py`). Track pieces at the same spot are joined and short gaps are filled with the last known box, marked `inferred`. Longer gaps are bridged only when the finder shows that the object stayed there. A stopped object on the road that no detector recognised becomes an `unidentified` track, and its confidence is reduced by 15%.
+1. **Stopped-object finder** (`packages/vision/stopped.py`). Every five seconds of video is reduced to one median image, in which moving traffic disappears. Anything that appears in these images and stays for 30 seconds has stopped, whatever it is and however dark the scene. The smallest change that counts follows the noise of the picture, so an unlit vehicle at night, only a few grey levels from the road, is still found.
+2. **One continuous track** (`packages/tracking/stopped.py`). Track pieces at the same spot are joined and short gaps are filled with the last known box, marked `inferred`. Longer gaps are bridged only when the finder shows that the object stayed there. A stopped object on the road that no detector recognised becomes an `unidentified` track, and its confidence is reduced by 15%. A patch that other vehicles keep driving over is only a change of light and is dropped.
 3. **Dark frames** (`packages/vision/enhance.py`). When the median brightness is below 70 of 255, local contrast is raised before detection.
 
 ## Travel direction

@@ -17,6 +17,7 @@ from packages.vision.stopped import StoppedObject
 Box = tuple[float, float, float, float]
 UNIDENTIFIED = "unidentified"
 OVERLAP_SECONDS = 2.0
+LEAVING_SECONDS = 25.0  # the finder may notice this late that an object has left
 
 
 def _shared(a: Box, b: Box) -> tuple[float, float]:
@@ -72,6 +73,36 @@ def _objects_at(stopped: list[StoppedObject], box: Box, timestamp: float) -> lis
     ]
 
 
+def _steady(rows: list[Observation], stopped: list[StoppedObject]) -> list[Observation]:
+    """Undo moments when a passing vehicle pulled the box off an object that never moved.
+
+    A stray box counts only while the finder shows that the object is still in its place.
+    """
+    for item in stopped:
+        there = [
+            i
+            for i, o in enumerate(rows)
+            if item.start - 5 <= o.timestamp <= item.end and _shared(item.bbox, o.bbox)[0] >= 0.35
+        ]
+        if len(there) < 10:
+            continue
+        place = _median_box([rows[i] for i in there])
+        settled = [i for i in there if _shared(place, rows[i].bbox)[0] >= 0.6]
+        if len(settled) < 10:
+            continue
+        first, last = settled[0], settled[-1]
+        result = rows[:first]
+        for o in rows[first:]:
+            strayed = _shared(place, o.bbox)[0] < 0.6
+            if strayed and o.timestamp <= rows[last].timestamp:
+                o = o.model_copy(update={"bbox": place, "inferred": True})
+            elif strayed and o.timestamp < item.end - LEAVING_SECONDS:
+                continue
+            result.append(o)
+        rows = result
+    return rows
+
+
 def join_stopped_tracks(
     observations: list[Observation], stopped: list[StoppedObject], max_gap: float = 10.0
 ) -> list[Observation]:
@@ -86,7 +117,8 @@ def join_stopped_tracks(
     joined: list[list[Observation]] = []
     junctions: set[tuple[int, float]] = set()
     resting: list[Box | None] = []  # where each joined track ended, if it ended at rest
-    for rows in sorted(tracks.values(), key=lambda r: r[0].timestamp):
+    pieces = [_steady(rows, stopped) for rows in tracks.values()]
+    for rows in sorted(pieces, key=lambda r: r[0].timestamp):
         first, head_box = rows[0], _resting_box(rows[:5])
         best: tuple[float, int] | None = None
         for i, earlier in enumerate(joined if head_box else []):
@@ -241,7 +273,8 @@ def unidentified_objects(
         # then a change of light, such as the glow of a slow queue's headlights.
         beside = np.minimum(boxes[:, 2], x2) - np.maximum(boxes[:, 0], x1)
         over = moving & (beside >= 0.3 * (x2 - x1)) & (boxes[:, 3] >= cy) & (boxes[:, 3] <= y2 + 2)
-        over &= (times > item.start + 5) & (times < item.end)
+        # Only the first half counts: once an object has left, others may use its spot again.
+        over &= (times > item.start + 5) & (times < (item.start + item.end) / 2)
         if len(set(ids[over].tolist())) >= 3:
             continue
         for stamp in stamps[(stamps >= item.start) & (stamps <= item.end)].tolist():

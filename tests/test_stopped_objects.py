@@ -259,3 +259,18 @@ def test_one_vehicle_seen_as_two_does_not_compete_with_itself():
     _, _, cause = investigate(rows + double)
     assert cause.type == "stalled_vehicle"
     assert cause.suspected_track_id in {blocker, 5000}
+
+
+def test_box_pulled_away_by_passing_traffic_returns_to_the_stopped_vehicle():
+    def x(t):
+        return 300 + (t - 40) * 30 if 40 <= t < 44 else 300
+
+    rows = [seen(1, t / 5, x(t / 5)) for t in range(600)]
+    here = [StoppedObject((270, 270, 332, 330), 0, 120)]
+    fixed = join_stopped_tracks(rows, here)
+    assert len(fixed) == len(rows)
+    assert all(abs(o.bbox[0] - 270) < 15 for o in fixed)
+    # When the object itself has left, its track may move.
+    gone = [StoppedObject((270, 270, 332, 330), 0, 42)]
+    left = [seen(1, t / 5, 300 + max(0, t / 5 - 40) * 30) for t in range(300)]
+    assert join_stopped_tracks(left, gone)[-1].bbox[0] > 700
