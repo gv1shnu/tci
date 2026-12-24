@@ -8,7 +8,7 @@ import pytest
 from packages.cause_attribution.scoring import rank_candidates, select_cause
 from packages.shared.config import thresholds
 from packages.shared.schemas import Observation
-from packages.tracking.stopped import UNIDENTIFIED, join_stopped_tracks
+from packages.tracking.stopped import UNIDENTIFIED, join_stopped_tracks, unidentified_objects
 from packages.traffic_analysis.congestion import detect_congestion
 from packages.traffic_analysis.flow import as_whole_road, describe_movement, infer_regions
 from packages.vision.enhance import brighten_if_dark
@@ -222,3 +222,40 @@ def test_of_two_vehicles_stopping_together_the_front_one_is_the_cause():
     ]
     rows = [o for o in rows if o.track_id != blocker + 1] + follower
     assert investigate(rows)[2].suspected_track_id == blocker
+
+
+def test_finder_sees_unlit_vehicles_at_night_and_keeps_a_queue_apart():
+    rng = np.random.default_rng(5)
+    ground = rng.normal(15, 0.5, (270, 480))
+    finder = StoppedObjectFinder()
+    for tick in range(600):
+        t = tick / 5
+        image = ground + rng.normal(0, 1.5, ground.shape)
+        for stop, x, y in ((50, 200, 100), (56, 176, 132)):
+            if t >= stop:
+                image[y : y + 28, x : x + 40] += 5
+        finder.add(np.repeat(image.clip(0, 255).round().astype(np.uint8)[..., None], 3, 2), t)
+    found = sorted(finder.find(), key=lambda f: f.start)
+    assert len(found) == 2
+    assert np.allclose(found[0].bbox, (200, 100, 240, 128), atol=6)
+
+
+def test_patch_of_light_that_others_drive_over_is_not_an_object():
+    rows = two_way_traffic()
+    glow = StoppedObject((565, 270, 632, 330), 60, 360)
+    assert not unidentified_objects(rows, [glow])
+    parked = two_way_traffic(stop=60, recognised=False)
+    assert unidentified_objects(parked, [glow])
+
+
+def test_one_vehicle_seen_as_two_does_not_compete_with_itself():
+    rows = two_way_traffic(stop=60)
+    blocker = investigate(rows)[2].suspected_track_id
+    double = [
+        seen(5000, o.timestamp, (o.bbox[0] + o.bbox[2]) / 2 + 4, size=80, name="truck")
+        for o in rows
+        if o.track_id == blocker
+    ]
+    _, _, cause = investigate(rows + double)
+    assert cause.type == "stalled_vehicle"
+    assert cause.suspected_track_id in {blocker, 5000}

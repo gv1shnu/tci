@@ -56,15 +56,16 @@ class StoppedObjectFinder:
             self._close()
         found: list[StoppedObject] = []
         n = len(self.images)
+        contrast = self._visible_contrast()
         for k in range(2, n - self.settle + 1):
             after = np.stack(self.images[k : k + self.settle])
             before = np.stack(self.images[max(0, k - 4) : k])
             settled, empty = np.median(after, axis=0), np.median(before, axis=0)
-            steady = np.max(np.abs(after - settled), axis=0) < self.contrast
+            steady = np.max(np.abs(after - settled), axis=0) < contrast
             # The pixel must have just changed: it already differed in this chunk but not
             # in the one before it.
-            fresh = np.abs(self.images[k - 1] - settled) > self.contrast * 0.6
-            changed = np.abs(settled - empty) > self.contrast
+            fresh = np.abs(self.images[k - 1] - settled) > contrast * 0.6
+            changed = np.abs(settled - empty) > contrast
             mask = (steady & changed & fresh).astype(np.uint8)
             mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
             mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
@@ -84,7 +85,7 @@ class StoppedObjectFinder:
                 w, h = xs.max() - x + 1, ys.max() - y + 1
                 blob = core
                 start = self._arrives(blob, np.median(after[self.settle // 2 :], axis=0), empty, k)
-                end = self._leaves(blob, settled, k + self.settle)
+                end = self._leaves(blob, settled, empty, k + self.settle, contrast)
                 s = self.scale
                 found.append(
                     StoppedObject(
@@ -94,6 +95,19 @@ class StoppedObjectFinder:
                     )
                 )
         return self._distinct(found)
+
+    def _visible_contrast(self) -> float:
+        """The smallest brightness change worth trusting, given how steady the picture is.
+
+        An unlit vehicle at night differs from the road by only a few grey levels, but a
+        dark scene is also steadier than a sunlit one.
+        """
+        if len(self.images) < 2:
+            return self.contrast
+        noise = np.median(
+            [np.median(np.abs(b - a)) for a, b in zip(self.images, self.images[1:], strict=False)]
+        )
+        return float(np.clip(5.5 * noise, 0.45 * self.contrast, self.contrast))
 
     @staticmethod
     def _is_object(blob: np.ndarray, settled: np.ndarray, empty: np.ndarray) -> bool:
@@ -122,28 +136,45 @@ class StoppedObjectFinder:
                 return self.times[j][0]
         return self.times[k][0]
 
-    def _leaves(self, blob: np.ndarray, settled: np.ndarray, k: int) -> float:
+    def _leaves(
+        self, blob: np.ndarray, settled: np.ndarray, empty: np.ndarray, k: int, contrast: float
+    ) -> float:
+        # Something faint must change by a fair part of its own contrast to count as gone.
+        limit = max(contrast, 0.7 * float(np.mean(np.abs(settled - empty)[blob])))
         gone = 0
         for j in range(k, len(self.images)):
             difference = float(np.mean(np.abs(self.images[j] - settled)[blob]))
-            gone = gone + 1 if difference > self.contrast else 0
+            gone = gone + 1 if difference > limit else 0
             if gone >= 2:
                 return self.times[j - 1][0]
         return self.times[-1][1]
 
     @staticmethod
     def _distinct(found: list[StoppedObject]) -> list[StoppedObject]:
-        """Merge pieces of the same object that settled in neighbouring chunks."""
+        """Merge pieces of the same object that settled in neighbouring chunks.
+
+        Vehicles in a queue stop one after another and nearly touch, so being close is not
+        enough: a piece must overlap the object or continue it straight up or down.
+        """
         kept: list[StoppedObject] = []
         for item in sorted(
             found, key=lambda f: (f.start, -(f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
         ):
             for other in kept:
                 a, b = item.bbox, other.bbox
-                gap_x = max(a[0], b[0]) - min(a[2], b[2])
-                gap_y = max(a[1], b[1]) - min(a[3], b[3])
+                width = min(a[2], b[2]) - max(a[0], b[0])
+                height = min(a[3], b[3]) - max(a[1], b[1])
+                if width <= 0 or item.start - other.start > 15:
+                    continue
+                small_w = min(a[2] - a[0], b[2] - b[0])
+                small_h = min(a[3] - a[1], b[3] - b[1])
+                overlapping = height > 0 and width * height >= 0.3 * small_w * small_h
                 near = 0.15 * max(b[2] - b[0], b[3] - b[1])
-                if gap_x <= near and gap_y <= near and item.start - other.start <= 15:
+                stacked = height >= -near and width >= 0.7 * small_w
+                together = item.start - other.start <= CHUNK_SECONDS
+                # A far larger patch is a change of light around the object, not part of it.
+                larger = (a[2] - a[0]) * (a[3] - a[1]) > 2 * (b[2] - b[0]) * (b[3] - b[1])
+                if not larger and (overlapping or (stacked and together)):
                     other.bbox = (
                         min(a[0], b[0]),
                         min(a[1], b[1]),

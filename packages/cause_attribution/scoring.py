@@ -73,6 +73,16 @@ def aggregate(scores: dict[str, float], cfg: dict) -> float:
     return round(value, 4)
 
 
+def same_place(a: Observation, b: Observation) -> bool:
+    """Whether two boxes are one vehicle detected twice, one box mostly inside the other."""
+    width = min(a.bbox[2], b.bbox[2]) - max(a.bbox[0], b.bbox[0])
+    height = min(a.bbox[3], b.bbox[3]) - max(a.bbox[1], b.bbox[1])
+    if width <= 0 or height <= 0:
+        return False
+    smaller = min((o.bbox[2] - o.bbox[0]) * (o.bbox[3] - o.bbox[1]) for o in (a, b))
+    return width * height >= 0.8 * smaller
+
+
 # Roadside objects a detector reports; they never move, so they never head a queue.
 FIXTURES = {"traffic light", "stop sign"}
 
@@ -103,6 +113,7 @@ def rank_candidates(
     direction = np.array(region.direction if region else [0, -1], dtype=float)
     direction /= np.linalg.norm(direction)
     candidates = []
+    resting: dict[int, Observation] = {}
     for tid, rows in grouped.items():
         lane_rows = [o for o in rows if o.region == incident.region]
         if len(lane_rows) < 3:
@@ -116,7 +127,7 @@ def rank_candidates(
         ]
         if not stationary_rows:
             continue
-        first = stationary_rows[0]
+        first = resting[tid] = stationary_rows[0]
         stopped_at = first.timestamp - first.stationary_duration
         # A track that opens with an inferred row was absent from the road, then appeared
         # and stayed: it arrived, even if no detector saw it moving.
@@ -152,6 +163,7 @@ def rank_candidates(
                 and p.timestamp - p.stationary_duration < latest_arrival
                 and abs(p.timestamp - first.timestamp) < 0.25
                 and np.dot(center(p) - center(first), direction) > 0
+                and not same_place(p, first)
                 for p in other_rows
             )
             for other_id, other_rows in history.items()
@@ -262,7 +274,15 @@ def rank_candidates(
                 explanation=explanation,
             )
         )
-    return sorted(candidates, key=lambda c: c.cause_confidence, reverse=True)[:10]
+    ranked: list[Candidate] = []
+    for candidate in sorted(candidates, key=lambda c: c.cause_confidence, reverse=True):
+        # One vehicle detected twice must not compete with itself.
+        if not any(
+            same_place(resting[candidate.candidate_track_id], resting[better.candidate_track_id])
+            for better in ranked
+        ):
+            ranked.append(candidate)
+    return ranked[:10]
 
 
 def select_cause(candidates: list[Candidate], cfg: dict) -> Cause:

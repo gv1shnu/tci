@@ -190,6 +190,14 @@ def _held(
     return rows
 
 
+def _travelled(boxes: np.ndarray) -> bool:
+    """Whether a track covered at least half its own width."""
+    centers = (boxes[:, :2] + boxes[:, 2:]) / 2
+    return float(np.hypot(*np.ptp(centers, axis=0))) >= 0.5 * float(
+        np.median(np.ptp(boxes[:, ::2], axis=1))
+    )
+
+
 def unidentified_objects(
     observations: list[Observation], stopped: list[StoppedObject]
 ) -> list[Observation]:
@@ -200,6 +208,7 @@ def unidentified_objects(
     boxes = np.array([o.bbox for o in vehicles])
     ids = np.array([o.track_id for o in vehicles])
     times = np.array([o.timestamp for o in vehicles])
+    moving = np.isin(ids, [i for i in set(ids.tolist()) if _travelled(boxes[ids == i])])
     everyone = np.array([o.bbox for o in observations])
     all_times = np.array([o.timestamp for o in observations])
     stamps = np.unique(all_times)
@@ -227,6 +236,13 @@ def unidentified_objects(
         during = (all_times >= item.start) & (all_times <= item.end)
         expected = int(np.sum((stamps >= item.start) & (stamps <= item.end)))
         if np.unique(all_times[during & (overlaps > 0.3)]).size > 0.3 * expected:
+            continue
+        # Nothing solid can be here if others keep driving over the same patch of road. It is
+        # then a change of light, such as the glow of a slow queue's headlights.
+        beside = np.minimum(boxes[:, 2], x2) - np.maximum(boxes[:, 0], x1)
+        over = moving & (beside >= 0.3 * (x2 - x1)) & (boxes[:, 3] >= cy) & (boxes[:, 3] <= y2 + 2)
+        over &= (times > item.start + 5) & (times < item.end)
+        if len(set(ids[over].tolist())) >= 3:
             continue
         for stamp in stamps[(stamps >= item.start) & (stamps <= item.end)].tolist():
             result.append(
