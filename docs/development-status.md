@@ -45,7 +45,7 @@ persistence, full-history precedence).
 ```sh
 uv run ruff check . && uv run ruff format --check .
 uv run mypy apps/api apps/worker packages
-uv run pytest -q                     # 63 backend tests
+uv run pytest -q                     # 76 backend tests
 npm --prefix apps/web run lint && npm --prefix apps/web test && npm --prefix apps/web run build
 make simulate                        # reasoning-layer metrics
 make previews                        # regenerate docs/previews/*.gif

@@ -3,6 +3,7 @@
   "min_vehicles": 4,
   "slow_speed": 0.12,
   "stationary_speed": 0.035,
+  "rest_radius": 0.25,
   "slow_fraction": 0.65,
   "persistence_seconds": 3.0,
   "min_occupancy": 0.015,

@@ -15,7 +15,9 @@ def calculate_motion(
     observations: list[Observation], regions: list[Region], width: int, height: int, cfg: dict
 ) -> list[Observation]:
     history: dict[int, list[Observation]] = defaultdict(list)
-    stationary: dict[int, float] = {}
+    # Where and when each stopped vehicle came to rest. Small or dark boxes jitter by a
+    # few pixels, so a vehicle stays stopped until it clearly leaves that spot.
+    rest: dict[int, tuple[float, np.ndarray]] = {}
     for o in sorted(observations, key=lambda x: (x.timestamp, x.track_id)):
         pt = center(o)
         region = next(
@@ -43,12 +45,17 @@ def calculate_motion(
             o.speed = velocity / scale
             if region and region.meters_per_pixel:
                 o.kmh = velocity * region.meters_per_pixel * 3.6
-            if o.speed <= cfg["stationary_speed"]:
-                stationary.setdefault(o.track_id, prev.timestamp)
-                o.stationary_duration = o.timestamp - stationary[o.track_id]
+            at_rest = rest.get(o.track_id)
+            if at_rest and np.linalg.norm(pt - at_rest[1]) > cfg["rest_radius"] * scale:
+                at_rest = None
+            if at_rest is None and o.speed <= cfg["stationary_speed"]:
+                at_rest = (prev.timestamp, center(prev))
+            if at_rest:
+                rest[o.track_id] = at_rest
+                o.stationary_duration = o.timestamp - at_rest[0]
                 o.movement = "stationary"
             else:
-                stationary.pop(o.track_id, None)
+                rest.pop(o.track_id, None)
                 o.movement = (
                     "nearly_stationary" if o.speed < cfg["slow_speed"] else "moving_normally"
                 )
@@ -62,7 +69,8 @@ def calculate_motion(
             # No movement evidence exists for a first detection or a long occlusion.
             o.speed = cfg["slow_speed"] * 2
             o.movement = "unmeasured"
-            stationary.pop(o.track_id, None)
+            if past and o.timestamp - past[-1].timestamp > cfg.get("dropout_tolerance_seconds", 0):
+                rest.pop(o.track_id, None)
         past.append(o)
     return observations
 

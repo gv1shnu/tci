@@ -39,9 +39,11 @@ def detect_congestion(
                 -1,
             )
         occupancy = float(np.sum(mask * road) / max(1, np.sum(road)))
-        # A dense road that only crawls is congested too; a sparse one must nearly stop.
-        crawling = occupancy >= cfg.get("crawl_occupancy", 1.0)
-        limit = cfg.get("crawl_speed", cfg["slow_speed"]) if crawling else cfg["slow_speed"]
+        # What counts as slow rises with density: an almost empty road must nearly
+        # stop, while a packed one is already congested when it only crawls.
+        density = min(1.0, occupancy / cfg.get("crawl_occupancy", 1.0))
+        crawl = cfg.get("crawl_speed", cfg["slow_speed"])
+        limit = cfg["slow_speed"] + density * (crawl - cfg["slow_speed"])
         # A first sighting has no measured movement, so it must never look slow.
         speeds = [2 * limit if o.movement == "unmeasured" else o.speed for o in rows]
         slow = sum(s < limit for s in speeds)

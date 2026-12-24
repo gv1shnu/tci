@@ -16,15 +16,21 @@ Shorter clips are rejected because a few seconds of stopped traffic may only be 
 
 ## Checks on real video
 
-Three real clips, each over six minutes, whole road, no lanes drawn:
+Seven real clips, each over six minutes. The four US clips had the road drawn; the others used the whole frame.
 
 | Clip | Result |
 |---|---|
 | Hanoi rush hour, queues barely clearing | Jam found, cause `unknown` |
 | Same Hanoi road, queues keep clearing | No jam, as expected |
 | Free-flowing UK dual carriageway | No jam, as expected |
+| US motorway crawling in heavy traffic | Jam found, cause `unknown` |
+| US highway at night, crash with a long queue | Jam found, but the crash was **not** identified |
+| US motorway at night, lorry stopped at the edge, traffic passing | No jam, as expected |
+| US motorway pile-up in snow, 320×240 video | **Missed**: most vehicles were too small to detect |
 
-This is a small check, not an accuracy figure. The app has **not yet named a cause on real footage**: none of these clips shows a clear one. Slow-crawling traffic has been tested only on simulated data and one 32-second clip. Analysing six minutes took about five minutes on a 4-core CPU. The clips are not included in this repository.
+This is a small check, not an accuracy figure. The jam rule was adjusted after the night crash clip was first missed, so that row is not an independent test. The app has **not yet named a cause on real footage**. In the night crash the wrecked car is dark and about 15 pixels wide, and the detectors never picked it up, so the app answered `unknown` rather than blame a queued car. It has no crash detector. Analysing six minutes took about five minutes on a 4-core CPU.
+
+The clips are not included in this repository. Three of the US clips come from the AI City Challenge 2021 anomaly dataset.
 
 ## Rendered 3D showcase
 
@@ -290,7 +296,7 @@ uv run python scripts/evaluate.py --indian-sample storage/datasets/uvh26 \
 
 The committed [evaluation report](docs/evaluation-results.json) contains deterministic rule results and actual YOLO inference on four public UVH-26 Indian CCTV stills. The generic model achieved **56.25% detection precision and 50% recall at IoU 0.5** on that tiny, nonrepresentative sample. Unsupported autorickshaws are counted as misses. This is diagnostic evidence for fine-tuning, not a production benchmark. Source attribution and retrieval details are in [data sources](docs/data-sources.md).
 
-Final local verification: **63 backend tests and 8 frontend tests passed**, together with Ruff, mypy, ESLint, TypeScript and the production build. See [verification details](docs/verification.md).
+Final local verification: **76 backend tests and 8 frontend tests passed**, together with Ruff, mypy, ESLint, TypeScript and the production build. See [verification details](docs/verification.md).
 
 Tests inject explicit synthetic adapters only inside test code. Production has no mock inference or hard-coded incident path. Frontend tests cover validation, upload progress, job state, accepted/unreadable plates and manual corrections. Backend tests cover motion, congestion, scoring, OCR consensus, quality, schema validation, media normalization, upload/report/review/delete, failures, retries and checkpoints. Native smoke testing uses real Celery, PostgreSQL, Redis and model inference.
 
