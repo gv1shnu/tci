@@ -6,6 +6,26 @@ Built with Indian mixed traffic in mind: configurable road regions and direction
 
 > This system produces probabilistic incident assessments for human review. It must not be used as the sole basis for enforcement, identification, or accusations.
 
+## What goes in, what comes out
+
+**Input:** a 6 to 10 minute video (MP4, MOV, MKV or AVI, up to 250 MB) from a camera that does not move. Drawing the road lanes is optional, but without them the app will not name a cause.
+
+**Output:** a report saying whether there was a lasting jam, when it started and ended, the suspected cause or `unknown`, and the frames and clip that support it. A person reviews and corrects it.
+
+Shorter clips are rejected because a few seconds of stopped traffic may only be a red light. A jam must last about two minutes before it is reported.
+
+## Checks on real video
+
+Three real clips, each over six minutes, whole road, no lanes drawn:
+
+| Clip | Result |
+|---|---|
+| Hanoi rush hour, queues barely clearing | Jam found, cause `unknown` |
+| Same Hanoi road, queues keep clearing | No jam, as expected |
+| Free-flowing UK dual carriageway | No jam, as expected |
+
+This is a small check, not an accuracy figure. The app has **not yet named a cause on real footage**: none of these clips shows a clear one. Slow-crawling traffic has been tested only on simulated data and one 32-second clip. Analysing six minutes took about five minutes on a 4-core CPU. The clips are not included in this repository.
+
 ## Rendered 3D showcase
 
 > These short simulated clips were made before the six-minute minimum. They use the
