@@ -1,4 +1,5 @@
 from collections import defaultdict
+from typing import Any
 
 import cv2
 import numpy as np
@@ -40,7 +41,7 @@ def detect_congestion(
         occupancy = float(np.sum(mask * road) / max(1, np.sum(road)))
         slow = sum(o.speed < cfg["slow_speed"] for o in rows)
         median = float(np.median([o.speed for o in rows]))
-        metric = {
+        metric: dict[str, Any] = {
             "timestamp": timestamp,
             "region": region_id,
             "vehicle_count": len(rows),
