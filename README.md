@@ -51,6 +51,20 @@ No openly usable clip of a real breakdown was found, so these were made by editi
 
 These clips were used while building the feature, so they show that it works in this scene, not how often it will work elsewhere.
 
+### Generated breakdown clips
+
+To test more variety, 26 six-minute clips were generated the same way, with a random broken-down vehicle (car, or van, truck or bus), lane, direction, stopping place, time, traffic level and light (day, dusk or night). Broken-down vehicles have no lights on. Each batch was scored before anything was changed because of it. "Right" means that the named vehicle's box matches the broken-down one.
+
+| Batch | Code | Right | No cause named | Wrong vehicle |
+|---|---|---|---|---|
+| 1 (10 breakdowns) | before the fixes | 7 | 1 | 2 |
+| 2 (8 breakdowns) | after fixing batch 1 | 5 | 0 | 3 |
+| 3 (8 breakdowns) | after fixing batch 2 | 7 | 1 | 0 |
+
+The code from before the fixes gets 4 of 8 right on batch 2 and 6 of 8 on batch 3. The current code gets 25 of all 26 right, but it has been adjusted on those clips, so batch 3 is the fairer number. The remaining miss is a faulty clip, in which a slice of another van is stuck to the truck. In four more clips with nothing to blame (two with red lights, two with crawling traffic), no vehicle was blamed.
+
+All of these clips share one road, one camera and one day's vehicles. They test how robust the method is, not how accurate it is on other cameras. No cause has yet been confirmed on real, unedited footage.
+
 The clips are not included in this repository. Three of the US clips come from the AI City Challenge 2021 anomaly dataset.
 
 ## Rendered 3D showcase

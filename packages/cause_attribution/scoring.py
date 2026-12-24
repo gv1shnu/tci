@@ -161,7 +161,10 @@ def rank_candidates(
                 p.region == incident.region
                 and p.stationary_duration >= cfg["stationary_seconds"]
                 and p.timestamp - p.stationary_duration < latest_arrival
-                and abs(p.timestamp - first.timestamp) < 0.25
+                # A rival that arrived a little later also needs a little longer to qualify.
+                and -0.25
+                < p.timestamp - first.timestamp
+                < max(0.0, latest_arrival - stopped_at) + 0.25
                 and np.dot(center(p) - center(first), direction) > 0
                 and not same_place(p, first)
                 for p in other_rows

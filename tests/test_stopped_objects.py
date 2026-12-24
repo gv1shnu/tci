@@ -274,3 +274,15 @@ def test_box_pulled_away_by_passing_traffic_returns_to_the_stopped_vehicle():
     gone = [StoppedObject((270, 270, 332, 330), 0, 42)]
     left = [seen(1, t / 5, 300 + max(0, t / 5 - 40) * 30) for t in range(300)]
     assert join_stopped_tracks(left, gone)[-1].bbox[0] > 700
+
+
+def test_queued_vehicle_with_a_roughly_timed_arrival_does_not_rival_the_blocker():
+    rows = two_way_traffic(stop=60)
+    blocker = investigate(rows)[2].suspected_track_id
+    # The finder dates the follower's arrival a little too early; the detector sees it late.
+    follower = blocker + 1
+    late = [
+        o for o in rows if o.track_id != follower or (o.timestamp >= 85 and o.bbox[0] + 30 == 525)
+    ]
+    queue = [StoppedObject((495, 270, 555, 330), 58, 360)]
+    assert investigate(late, queue)[2].suspected_track_id == blocker
