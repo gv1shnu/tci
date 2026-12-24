@@ -1,3 +1,4 @@
+import { boxAt, CauseHighlight } from "./CauseHighlight";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi, afterEach } from "vitest";
@@ -194,4 +195,41 @@ it("uses specified confidence boundaries", () => {
   expect(confidenceLabel(0.8)).toBe("High");
   expect(confidenceLabel(0.6)).toBe("Medium");
   expect(confidenceLabel(0.599)).toBe("Low");
+});
+it("keeps the suspected cause highlighted between sightings and after it stops", () => {
+  const row = (timestamp: number, x: number) => ({
+    track_id: 7,
+    object_type: "car",
+    bbox: [x, 100, x + 50, 140] as [number, number, number, number],
+    timestamp,
+    speed: 0,
+    movement: "stationary",
+  });
+  const rows = [row(10, 100), row(20, 200)];
+  expect(boxAt(rows, 15)).toEqual([150, 100, 200, 140]);
+  expect(boxAt(rows, 20.8)).toEqual([200, 100, 250, 140]);
+  expect(boxAt(rows, 5)).toBeNull();
+  const highlighted = {
+    ...report,
+    cause: {
+      ...report.cause,
+      type: "stalled_vehicle",
+      suspected_track_id: 7,
+      first_relevant_timestamp: 12,
+    },
+    tracks: [
+      {
+        track_id: 7,
+        object_type: "car",
+        observations: rows,
+        tracking_confidence: 1,
+      },
+    ],
+  };
+  const { rerender } = render(
+    <CauseHighlight report={highlighted} time={15} />,
+  );
+  expect(screen.getByText("Suspected cause · stopped 3 s")).toBeInTheDocument();
+  rerender(<CauseHighlight report={highlighted} time={40} />);
+  expect(screen.queryByText(/Suspected cause/)).not.toBeInTheDocument();
 });

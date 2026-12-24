@@ -12,7 +12,12 @@ def center(o: Observation) -> np.ndarray:
 
 
 def calculate_motion(
-    observations: list[Observation], regions: list[Region], width: int, height: int, cfg: dict
+    observations: list[Observation],
+    regions: list[Region],
+    width: int,
+    height: int,
+    cfg: dict,
+    membership: dict[int, str] | None = None,
 ) -> list[Observation]:
     history: dict[int, list[Observation]] = defaultdict(list)
     # Where and when each stopped vehicle came to rest. Small or dark boxes jitter by a
@@ -20,11 +25,15 @@ def calculate_motion(
     rest: dict[int, tuple[float, np.ndarray]] = {}
     for o in sorted(observations, key=lambda x: (x.timestamp, x.track_id)):
         pt = center(o)
+        # Directions worked out from movement already place every track.
+        assigned = membership.get(o.track_id, "outside") if membership else None
         region = next(
             (
                 r
                 for r in regions
-                if cv2.pointPolygonTest(
+                if r.id == assigned
+                or assigned is None
+                and cv2.pointPolygonTest(
                     np.array([[p.x * width, p.y * height] for p in r.polygon], np.float32),
                     tuple(pt),
                     False,

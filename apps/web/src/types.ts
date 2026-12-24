@@ -128,6 +128,7 @@ export const causes = [
   "pothole_or_road_damage",
   "flooded_road",
   "traffic_signal_failure",
+  "unidentified_obstruction",
   "unknown",
 ];
 export const human = (text: string) => text.replaceAll("_", " ");

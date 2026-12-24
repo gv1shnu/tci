@@ -7,6 +7,7 @@ import numpy as np
 
 from packages.shared.config import settings
 from packages.shared.schemas import Observation
+from packages.vision.enhance import brighten_if_dark
 
 ROAD_USERS = {
     "person",
@@ -80,7 +81,7 @@ class YoloByteTrack:
     def infer(self, frame: np.ndarray, timestamp: float, index: int) -> list[Observation]:
         device = settings().device
         result = self.model.track(
-            frame,
+            brighten_if_dark(frame),
             persist=True,
             tracker="bytetrack.yaml",
             verbose=False,
@@ -195,6 +196,7 @@ class PairedByteTrack:
     def infer(self, frame: np.ndarray, timestamp: float, index: int) -> list[Observation]:
         from ultralytics.engine.results import Boxes
 
+        frame = brighten_if_dark(frame)
         merged = merge_detections(
             self._detect(self.general.model, frame, {name: name for name in ROAD_USERS}),
             self._detect(self.indian, frame, INDIAN_CLASSES),

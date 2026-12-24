@@ -10,10 +10,26 @@ Congestion requires at least four vehicles, low median motion, a high slow fract
 
 The candidate score combines temporal precedence, downstream position, approximate blockage, stationary duration, follower response, upstream propagation, adjacent-region movement and tracking quality. A candidate must stay stopped for `stationary_seconds` (30 s for uploads). It also needs observed movement before its stop, and followers that were moving before stopping behind it. Both are judged from each track's full history up to the incident, so a subject that stopped well before the confirmed onset keeps its precedence; a subject stationary from its first sighting never gains it. Earlier downstream stationary subjects reduce its temporal precedence; this prevents queued followers from becoming the selected origin.
 
-Scores are weighted heuristic evidence strength, **not calibrated causal probabilities**. Missing precedence or follower response caps a candidate below 0.5. Without road regions, scores are capped at 0.59 and cannot pass the default 0.62 selection threshold. Similar top scores return `unknown`. Good object detection alone never establishes cause.
+## Finding the vehicle that stopped
+
+Detectors often miss a broken-down vehicle, and trackers renumber it each time something passes in front. Three steps deal with that:
+
+1. **Stopped-object finder** (`packages/vision/stopped.py`). Every five seconds of video is reduced to one median image, in which moving traffic disappears. Anything that appears in these images and stays for 30 seconds has stopped, whatever it is and however dark the scene.
+2. **One continuous track** (`packages/tracking/stopped.py`). Track pieces at the same spot are joined and short gaps are filled with the last known box, marked `inferred`. Longer gaps are bridged only when the finder shows that the object stayed there. A stopped object on the road that no detector recognised becomes an `unidentified` track, and its confidence is reduced by 15%.
+3. **Dark frames** (`packages/vision/enhance.py`). When the median brightness is below 70 of 255, local contrast is raised before detection.
+
+## Travel direction
+
+When no regions are drawn, `packages/traffic_analysis/flow.py` groups vehicles by heading (within 50 degrees, at least five vehicles, up to four groups) and treats each group as a road region. A track belongs to the region of its own heading or, if it never moved, of the traffic that used its spot. If no region shows a jam, the whole frame is checked, and then no cause can be named. A curved road or a busy junction can confuse this step; drawn regions always take priority.
+
+## Scoring
+
+A cause must also last: a subject that was still for less than half of the congestion is capped below 0.5, because the queue outlived it. This rules out most vehicles waiting at a signal.
+
+Scores are weighted heuristic evidence strength, **not calibrated causal probabilities**. The subject must stop before the congestion starts, or at most `onset_tolerance_seconds` (5 s) after it, because traffic already slows while the subject is braking. A stop in the first two seconds of the recording (`opening_seconds`) gives no precedence, because the queue may be older than the video. Missing precedence or follower response caps a candidate below 0.5. Without drawn or inferred road regions, scores are capped at 0.59 and cannot pass the default 0.62 selection threshold. Similar top scores return `unknown`. Good object detection alone never establishes cause.
 
 Tracking quality measures how reliably the subject was followed, not how sure the detector was: it is the share of expected samples in which the track was present between its first and last sighting, multiplied by a box-stability term that falls when the box size jumps between samples (usually a track latching onto another object). Detector confidence is reported separately as `detection_confidence` and does not gate attribution. A leading candidate below the minimum tracking quality (`min_tracking_quality`, default 0.65) is reported as `unknown` for manual review and stays first in the ranked alternatives.
 
-Automatically emitted categories currently cover a suspected stopped vehicle, persistent pedestrian obstruction, and supported animals. Custom debris/barricade labels can use the same stationary-object detector, but the default COCO model does not detect these labels. Collision, transverse blockage, illegal stopping, road defects, flood and signal failure are supported in the schema and review form but need dedicated event/model evidence before automatic attribution. A stationary vehicle does not prove a mechanical fault; explanations say so explicitly.
+Automatically emitted categories currently cover a suspected stopped vehicle, persistent pedestrian obstruction, supported animals, and an unidentified object that stopped on the road. Custom debris/barricade labels can use the same stationary-object detector, but the default COCO model does not detect these labels. Collision, transverse blockage, illegal stopping, road defects, flood and signal failure are supported in the schema and review form but need dedicated event/model evidence before automatic attribution. A stationary vehicle does not prove a mechanical fault; explanations say so explicitly.
 
 Test fixtures model flowing traffic, an upstream-growing queue, a pedestrian obstruction, a stationary vehicle with no queue, and a pre-existing queue of unknown origin. These fixtures test algorithm logic, not field accuracy. Evaluate representative fixed-camera Indian video with independently reviewed cause labels before relying on scores operationally.

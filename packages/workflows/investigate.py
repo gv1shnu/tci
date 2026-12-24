@@ -1,6 +1,7 @@
 import json
 import logging
 import time
+from dataclasses import asdict
 from typing import Any, TypedDict
 from uuid import uuid4
 
@@ -32,10 +33,13 @@ from packages.shared.schemas import (
     Report,
 )
 from packages.shared.storage import storage
-from packages.tracking.motion import calculate_motion, summarize_tracks
+from packages.tracking.motion import summarize_tracks
 from packages.traffic_analysis.congestion import detect_congestion
+from packages.traffic_analysis.flow import describe_movement
 from packages.vision.detector import VEHICLES, DetectorTracker, detector
+from packages.vision.highlight import draw_highlight, subject_box
 from packages.vision.quality import quality
+from packages.vision.stopped import StoppedObject, StoppedObjectFinder
 from packages.vision.video import normalize, probe, read_frame, validate_header
 from packages.workflows.timeline import build_timeline
 
@@ -87,6 +91,7 @@ class Investigation:
         self.regions = [Region.model_validate(r) for r in self.options.get("regions", [])]
         self.incident_id = str(uuid4())
         self.observations: list[Observation] = []
+        self.stopped: list[StoppedObject] = []
         self.meta: dict[str, Any] = {}
         self.congestion = Congestion()
         self.metrics: list[dict] = []
@@ -100,10 +105,6 @@ class Investigation:
             "Collision, lane blocking, road damage, flooding and signal failure need specialist detectors; they are not inferred from generic object boxes.",
             "Only the most severe congestion interval is reported.",
         ]
-        if not self.regions:
-            self.limitations.append(
-                "Whole-road fallback: direction is uncalibrated and cause confidence is capped below the selection threshold. Draw road regions for attribution."
-            )
 
     def progress(self, stage: str, fraction: float = 0) -> None:
         with Session() as db:
@@ -152,11 +153,13 @@ class Investigation:
         if cached.exists():
             data = json.loads(cached.read_text())
             self.observations = [Observation.model_validate(o) for o in data["observations"]]
+            self.stopped = [StoppedObject(**s) for s in data.get("stopped", [])]
             self.model_version = data["model_version"]
             return
         adapter = self.adapter or detector()
         adapter.reset()
         self.model_version = adapter.version
+        finder = StoppedObjectFinder()
         cap = cv2.VideoCapture(str(self.normalized))
         index = 0
         fps = self.meta["fps"]
@@ -179,6 +182,7 @@ class Investigation:
                     if not ok:
                         raise ValueError("Frame decoding failed during tracking")
                     self.observations.extend(adapter.infer(frame, timestamp, index))
+                    finder.add(frame, timestamp)
                     if len(self.observations) > settings().max_observations:
                         raise RuntimeError(
                             "Observation budget exceeded. Use a shorter clip or lower inference FPS."
@@ -192,23 +196,49 @@ class Investigation:
                 raise ValueError("Video ended prematurely during decoding")
         finally:
             cap.release()
+        self.stopped = finder.find()
         self.checkpoint(
             "detect_and_track",
             {
+                "stopped": [asdict(s) for s in self.stopped],
                 "observations": [o.model_dump() for o in self.observations],
                 "model_version": self.model_version,
             },
         )
 
     def calculate_motion(self) -> None:
-        self.observations = calculate_motion(
-            self.observations, self.regions, self.meta["width"], self.meta["height"], self.cfg
+        drawn = bool(self.regions)
+        self.observations, self.regions = describe_movement(
+            self.observations,
+            self.stopped,
+            self.regions,
+            self.meta["width"],
+            self.meta["height"],
+            self.cfg,
         )
+        if self.regions and not drawn:
+            self.limitations.append(
+                "Traffic direction was worked out from vehicle movement, not drawn by a person. Draw road regions for a stricter check."
+            )
+        self.drawn = drawn
 
     def detect_congestion(self) -> None:
         self.congestion, self.metrics = detect_congestion(
             self.observations, self.regions, self.meta["width"], self.meta["height"], self.cfg
         )
+        if not self.congestion.detected and not self.drawn and self.regions:
+            # Mixed traffic with no clear directions can still jam as a whole.
+            whole = [o.model_copy(update={"region": "whole_road"}) for o in self.observations]
+            congestion, metrics = detect_congestion(
+                whole, [], self.meta["width"], self.meta["height"], self.cfg
+            )
+            if congestion.detected:
+                self.observations, self.regions = whole, []
+                self.congestion, self.metrics = congestion, metrics
+        if not self.regions:
+            self.limitations.append(
+                "Whole-road fallback: traffic direction could not be worked out, so cause confidence is capped below the selection threshold. Draw road regions for attribution."
+            )
 
     def generate_candidates(self) -> None:
         self.candidates = rank_candidates(
@@ -332,23 +362,19 @@ class Investigation:
                     score,
                 )
                 annotated = self.redacted(frame, o.timestamp)
-                x1, y1, x2, y2 = [int(v) for v in o.bbox]
-                cv2.rectangle(annotated, (x1, y1), (x2, y2), (50, 205, 190), 3)
-                label = f"Suspected {o.object_type} #{o.track_id} | {o.timestamp:.1f}s | {self.cause.confidence:.0%}"
-                cv2.putText(
+                draw_highlight(
                     annotated,
-                    label,
-                    (max(4, x1), max(24, y1 - 8)),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.55,
-                    (50, 205, 190),
-                    2,
+                    o.bbox,
+                    f"Suspected cause: {o.object_type} #{o.track_id} | {o.timestamp:.1f}s | {self.cause.confidence:.0%}",
                 )
                 self.add_image(annotated, "subject_annotated", o.timestamp, o.track_id, score)
         # Re-encode a short clip at original FPS; optionally redact tracked bystanders.
         clip_id = str(uuid4())
         raw_clip = self.folder / "clip_raw.avi"
-        clip_start, clip_end = max(0, start - 3), min(duration - 0.05, start + 7)
+        # With a named cause, show the moment it stopped rather than the queue it left.
+        moment = self.cause.first_relevant_timestamp
+        moment = start if moment is None else moment
+        clip_start, clip_end = max(0, moment - 3), min(duration - 0.05, moment + 7)
         cap = cv2.VideoCapture(str(self.normalized))
         cap.set(cv2.CAP_PROP_POS_MSEC, clip_start * 1000)
         writer = cv2.VideoWriter(
@@ -364,7 +390,12 @@ class Investigation:
                 ok, frame = cap.read()
                 if not ok:
                     break
-                writer.write(self.redacted(frame, clip_start + i / self.meta["fps"]))
+                timestamp = clip_start + i / self.meta["fps"]
+                image = self.redacted(frame, timestamp)
+                box = subject_box(rows, timestamp)
+                if box:
+                    draw_highlight(image, box, "Suspected cause")
+                writer.write(image)
         finally:
             writer.release()
             cap.release()

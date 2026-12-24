@@ -1,0 +1,222 @@
+"""Give every stopped road user one continuous track.
+
+Trackers lose a stopped vehicle whenever something passes in front of it and then
+number it again as a new vehicle. That resets its stopped timer and makes its box
+blink. Here such pieces are joined, gaps are filled with the last known box, and
+objects that no detector recognised are added as `unidentified`.
+"""
+
+from collections import defaultdict
+
+import numpy as np
+
+from packages.shared.schemas import Observation
+from packages.vision.detector import VEHICLES
+from packages.vision.stopped import StoppedObject
+
+Box = tuple[float, float, float, float]
+UNIDENTIFIED = "unidentified"
+
+
+def _shared(a: Box, b: Box) -> tuple[float, float]:
+    """Intersection over union, and intersection over the smaller box."""
+    width = min(a[2], b[2]) - max(a[0], b[0])
+    height = min(a[3], b[3]) - max(a[1], b[1])
+    if width <= 0 or height <= 0:
+        return 0.0, 0.0
+    area_a = (a[2] - a[0]) * (a[3] - a[1])
+    area_b = (b[2] - b[0]) * (b[3] - b[1])
+    shared = width * height
+    return shared / (area_a + area_b - shared), shared / max(1e-6, min(area_a, area_b))
+
+
+def _median_box(rows: list[Observation]) -> Box:
+    x1, y1, x2, y2 = np.median([o.bbox for o in rows], axis=0)
+    return float(x1), float(y1), float(x2), float(y2)
+
+
+def _still(rows: list[Observation]) -> bool:
+    """Whether the box mostly stayed in one place, ignoring a few stray boxes."""
+    box = _median_box(rows)
+    return sum(_shared(box, o.bbox)[0] >= 0.6 for o in rows) >= 0.8 * len(rows)
+
+
+def _resting_box(*choices: list[Observation]) -> Box | None:
+    """The box of the first group of rows that stayed in place, if any did.
+
+    A longer group comes first so that a last box that slipped onto a passing car
+    is outvoted.
+    """
+    return next((_median_box(rows) for rows in choices if _still(rows)), None)
+
+
+def _objects_at(stopped: list[StoppedObject], box: Box, timestamp: float) -> list[StoppedObject]:
+    return [
+        s
+        for s in stopped
+        if s.start - 5 <= timestamp <= s.end + 5 and _shared(s.bbox, box)[0] >= 0.35
+    ]
+
+
+def join_stopped_tracks(
+    observations: list[Observation], stopped: list[StoppedObject], max_gap: float = 10.0
+) -> list[Observation]:
+    """Renumber the pieces of a stopped road user's track and fill the gaps between them.
+
+    A gap up to `max_gap` is bridged when the box reappears in the same place. A longer
+    one needs a matching stopped object, which proves that the same thing stayed there.
+    """
+    tracks: dict[int, list[Observation]] = defaultdict(list)
+    for o in sorted(observations, key=lambda o: o.timestamp):
+        tracks[o.track_id].append(o)
+    joined: list[list[Observation]] = []
+    resting: list[Box | None] = []  # where each joined track ended, if it ended at rest
+    for rows in sorted(tracks.values(), key=lambda r: r[0].timestamp):
+        first, head_box = rows[0], _resting_box(rows[:5])
+        best: tuple[float, int] | None = None
+        for i, earlier in enumerate(joined if head_box else []):
+            box = resting[i]
+            gap = first.timestamp - earlier[-1].timestamp
+            if gap <= 0 or box is None or head_box is None:
+                continue
+            same_place = _shared(box, head_box)[0]
+            if same_place < 0.6 or (best and same_place <= best[0]):
+                continue
+            seen_throughout = any(
+                s.end >= first.timestamp for s in _objects_at(stopped, box, earlier[-1].timestamp)
+            )
+            limit = max_gap if first.object_type == earlier[-1].object_type else max_gap / 2
+            if gap <= limit or seen_throughout:
+                best = (same_place, i)
+        if best:
+            joined[best[1]].extend(rows)
+            resting[best[1]] = _resting_box(joined[best[1]][-25:], rows[-5:])
+        else:
+            joined.append(list(rows))
+            resting.append(_resting_box(rows[-25:], rows[-5:]))
+    stamps = np.unique([o.timestamp for o in observations])
+    step = float(np.median(np.diff(stamps))) if len(stamps) > 1 else 0.5
+    result: list[Observation] = []
+    for rows in joined:
+        track_id = rows[0].track_id
+        # One object keeps one name: the one its detector gave it most often.
+        names = [o.object_type for o in rows]
+        name = max(sorted(set(names)), key=names.count)
+        previous = _arrival(rows, joined, stopped, stamps)
+        if previous:
+            result.append(previous.model_copy(update={"object_type": name}))
+        for o in rows:
+            if previous and o.timestamp - previous.timestamp > 1.5 * step:
+                if _shared(previous.bbox, o.bbox)[0] >= 0.6:
+                    result.extend(_held(previous, o, track_id, name, stamps))
+            result.append(o.model_copy(update={"track_id": track_id, "object_type": name}))
+            previous = o
+    return sorted(result, key=lambda o: (o.timestamp, o.track_id))
+
+
+def _arrival(
+    rows: list[Observation],
+    joined: list[list[Observation]],
+    stopped: list[StoppedObject],
+    stamps: np.ndarray,
+) -> Observation | None:
+    """When a vehicle was already stopped at first detection, the moment it really arrived."""
+    head = rows[:5]
+    if len(head) < 5 or not _still(head):
+        return None
+    first = head[0]
+    starts = [
+        s.start
+        for s in _objects_at(stopped, _median_box(head), first.timestamp)
+        if s.start < first.timestamp - 0.5
+    ]
+    if not starts:
+        return None
+    arrived = float(stamps[np.argmin(np.abs(stamps - min(starts)))])
+    box = _median_box(head)
+    # Someone else's stop: another tracked vehicle stood here in between.
+    for other in joined:
+        if other is rows or other[0].timestamp >= first.timestamp or other[-1].timestamp < arrived:
+            continue
+        there = [o for o in other if arrived <= o.timestamp < first.timestamp]
+        if sum(_shared(o.bbox, box)[0] >= 0.35 for o in there) >= 5:
+            return None
+    return first.model_copy(update={"timestamp": arrived, "inferred": True})
+
+
+def _held(
+    a: Observation, b: Observation, track_id: int, name: str, stamps: np.ndarray
+) -> list[Observation]:
+    """Boxes between two sightings of the same stopped object, at the sampled moments."""
+    rows = []
+    between = stamps[(stamps > a.timestamp + 1e-6) & (stamps < b.timestamp - 1e-6)]
+    for stamp in between.tolist():
+        share = (stamp - a.timestamp) / (b.timestamp - a.timestamp)
+        x1, y1, x2, y2 = (p + (q - p) * share for p, q in zip(a.bbox, b.bbox, strict=True))
+        rows.append(
+            a.model_copy(
+                update={
+                    "track_id": track_id,
+                    "object_type": name,
+                    "bbox": (x1, y1, x2, y2),
+                    "timestamp": stamp,
+                    "frame_index": round(a.frame_index + (b.frame_index - a.frame_index) * share),
+                    "inferred": True,
+                }
+            )
+        )
+    return rows
+
+
+def unidentified_objects(
+    observations: list[Observation], stopped: list[StoppedObject]
+) -> list[Observation]:
+    """Tracks for objects that stopped on the road but that no detector recognised."""
+    vehicles = [o for o in observations if o.object_type in VEHICLES and not o.inferred]
+    if not vehicles:
+        return []
+    boxes = np.array([o.bbox for o in vehicles])
+    ids = np.array([o.track_id for o in vehicles])
+    times = np.array([o.timestamp for o in vehicles])
+    everyone = np.array([o.bbox for o in observations])
+    all_times = np.array([o.timestamp for o in observations])
+    stamps = np.unique(all_times)
+    next_id = max(o.track_id for o in observations) + 1
+    result: list[Observation] = []
+    for item in stopped:
+        x1, y1, x2, y2 = item.bbox
+        cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+        # The road is wherever several vehicles have driven through this very spot.
+        through = (
+            (boxes[:, 0] <= cx) & (cx <= boxes[:, 2]) & (boxes[:, 1] <= cy) & (cy <= boxes[:, 3])
+        )
+        through &= times < item.start
+        if len(set(ids[through].tolist())) < 3:
+            continue
+        typical = float(np.median(boxes[through, 2] - boxes[through, 0]))
+        if not 0.4 * typical <= x2 - x1 <= 2.5 * typical:
+            continue
+        # If a detector saw a road user here for a fair share of the time, it has a track.
+        overlaps = (
+            (np.minimum(everyone[:, 2], x2) - np.maximum(everyone[:, 0], x1)).clip(0)
+            * (np.minimum(everyone[:, 3], y2) - np.maximum(everyone[:, 1], y1)).clip(0)
+            / ((x2 - x1) * (y2 - y1))
+        )
+        during = (all_times >= item.start) & (all_times <= item.end)
+        expected = int(np.sum((stamps >= item.start) & (stamps <= item.end)))
+        if np.unique(all_times[during & (overlaps > 0.3)]).size > 0.3 * expected:
+            continue
+        for stamp in stamps[(stamps >= item.start) & (stamps <= item.end)].tolist():
+            result.append(
+                Observation(
+                    track_id=next_id,
+                    object_type=UNIDENTIFIED,
+                    bbox=item.bbox,
+                    confidence=0.5,
+                    timestamp=stamp,
+                    frame_index=0,
+                    inferred=True,
+                )
+            )
+        next_id += 1
+    return result

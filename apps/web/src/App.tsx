@@ -152,10 +152,10 @@ function Method() {
           Scores are heuristic, not calibrated probabilities. The general
           detector may miss autorickshaws, dense two-wheeler traffic, animals
           and small obstructions. Dedicated collision, road defect and
-          signal-state models are not included. Whole-road fallback cannot
-          reliably establish direction and therefore returns an unknown cause.
-          Evidence redaction can miss undetected subjects; original media is
-          retained until deletion or expiry.
+          signal-state models are not included. Without drawn lanes, traffic
+          direction is worked out from movement; if that fails, the cause stays
+          unknown. Evidence redaction can miss undetected subjects; original
+          media is retained until deletion or expiry.
         </p>
       </div>
       <a

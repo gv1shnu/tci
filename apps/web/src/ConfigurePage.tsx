@@ -255,8 +255,8 @@ export function ConfigurePage() {
           </div>
           {!regions.length && (
             <div className="notice">
-              Whole-road fallback is available. Its lower reliability means
-              cause attribution may remain unknown.
+              Drawing is optional. Without it, traffic direction is worked out
+              from how vehicles move, which is less reliable at busy junctions.
             </div>
           )}
           <label className="checkbox">

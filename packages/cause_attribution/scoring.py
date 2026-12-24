@@ -5,6 +5,7 @@ import numpy as np
 
 from packages.shared.schemas import Candidate, Cause, CauseType, Congestion, Observation, Region
 from packages.tracking.motion import center
+from packages.tracking.stopped import UNIDENTIFIED
 from packages.vision.detector import VEHICLES
 
 
@@ -25,6 +26,8 @@ class StationaryRoadUser:
             return CauseType.stalled_vehicle
         if name == "person":
             return CauseType.pedestrian_obstruction
+        if name == UNIDENTIFIED:
+            return CauseType.unidentified_obstruction
         if name in {"cow", "dog", "horse", "sheep", "elephant"}:
             return CauseType.animal_obstruction
         if name in {"debris", "barricade"}:
@@ -81,6 +84,7 @@ def rank_candidates(
         return []
     start = incident.start_seconds or 0
     end = (incident.end_seconds or start) + 2
+    opening = min((o.timestamp for o in observations), default=0.0)
     grouped: dict[int, list[Observation]] = defaultdict(list)
     # Full track histories up to the end of the incident: when a subject stopped,
     # whether it was moving beforehand and how followers responded can predate
@@ -110,21 +114,32 @@ def rank_candidates(
             continue
         first = stationary_rows[0]
         stopped_at = first.timestamp - first.stationary_duration
-        had_motion = any(
+        # A track that opens with an inferred row was absent from the road, then appeared
+        # and stayed: it arrived, even if no detector saw it moving.
+        had_motion = history[tid][0].inferred or any(
             o.speed >= cfg["slow_speed"]
             and o.movement != "unmeasured"
             and o.timestamp < first.timestamp
             for o in history[tid]
         )
-        precedence = float(had_motion and stopped_at < start - 0.3)
+        # Traffic can already count as slow while the subject is still braking, so real
+        # footage allows its full stop to come slightly after the measured onset.
+        tolerance = cfg.get("onset_tolerance_seconds", -0.3)
+        # A stop in the opening moments shows no traffic flowing before it, so the queue
+        # may be older than the recording.
+        witnessed = stopped_at >= opening + cfg.get("opening_seconds", 0.0)
+        precedence = float(had_motion and witnessed and stopped_at < start + tolerance)
         # A subject already queued behind an earlier downstream stop is a follower,
         # even when it precedes the aggregate congestion threshold.
+        # An arrival seen only by the stopped-object finder is timed to within about ten
+        # seconds, so it must beat its rivals by more than that.
+        blur = 10.0 if history[tid][0].inferred else -0.1
         prior_downstream = any(
             other_id != tid
             and any(
                 p.region == incident.region
                 and p.stationary_duration >= cfg["stationary_seconds"]
-                and p.timestamp - p.stationary_duration < stopped_at - 0.1
+                and p.timestamp - p.stationary_duration < stopped_at + blur
                 and abs(p.timestamp - first.timestamp) < 0.25
                 and np.dot(center(p) - center(first), direction) > 0
                 for p in other_rows
@@ -209,12 +224,23 @@ def rank_candidates(
         confidence = aggregate(scores, cfg)
         if not region:
             confidence = min(confidence, 0.59)
+        if first.object_type == UNIDENTIFIED:
+            confidence = round(confidence * 0.85, 4)
         explanation = f"Track {tid} ({first.object_type}) was stationary from {stopped_at:.1f}s; {followers} upstream vehicle tracks subsequently slowed or stopped. Maximum stationary duration was {max(o.stationary_duration for o in rows):.1f}s. Congestion began at {start:.1f}s. This is a suspected cause; mechanical failure cannot be verified from motion alone."
         # Counter-evidence: when the adjacent lanes are also halted, a shared
         # control (such as a signal) explains the queue better than this subject.
         if len(adjacent) >= 3 and scores["counterfactual"] < 0.2:
             confidence = min(confidence, 0.49)
             explanation += " Adjacent lanes were also halted at the same time, which suggests a shared control such as a signal rather than this subject."
+        # The cause has to outlast the queue it is blamed for. A vehicle held at a signal
+        # leaves while the queue behind it lives on.
+        still_until = max(o.timestamp for o in stationary_rows)
+        jam = max(1e-6, (incident.end_seconds or start) - start)
+        if (min(still_until, start + jam) - max(stopped_at, start)) / jam < 0.5:
+            confidence = min(confidence, 0.49)
+            explanation += (
+                " It left while the congestion continued, so it does not explain most of the queue."
+            )
         candidates.append(
             Candidate(
                 candidate_track_id=tid,

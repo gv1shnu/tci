@@ -1,0 +1,175 @@
+"""Finding, tracking and highlighting the vehicle that stopped."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from packages.cause_attribution.scoring import rank_candidates, select_cause
+from packages.shared.config import thresholds
+from packages.shared.schemas import Observation
+from packages.tracking.stopped import UNIDENTIFIED, join_stopped_tracks
+from packages.traffic_analysis.congestion import detect_congestion
+from packages.traffic_analysis.flow import describe_movement, infer_regions
+from packages.vision.enhance import brighten_if_dark
+from packages.vision.highlight import draw_highlight, subject_box
+from packages.vision.stopped import StoppedObject, StoppedObjectFinder
+
+CFG = thresholds(Path("config/analysis.json"))
+
+
+def seen(track_id, timestamp, x, y=300.0, size=60, name="car"):
+    return Observation(
+        track_id=track_id,
+        object_type=name,
+        bbox=(x - size / 2, y - size / 2, x + size / 2, y + size / 2),
+        confidence=0.8,
+        timestamp=timestamp,
+        frame_index=round(timestamp * 5),
+    )
+
+
+def road_video(level, contrast):
+    """120 s of an empty road; a car stops at 50 s while another drives past throughout."""
+    rng = np.random.default_rng(3)
+    ground = rng.normal(level, 2, (270, 480))
+    finder = StoppedObjectFinder()
+    for tick in range(600):
+        t = tick / 5
+        image = ground + rng.normal(0, 3, ground.shape)
+        x = int(t * 60) % 440
+        image[60:90, x : x + 40] += contrast
+        if t >= 50:
+            image[180:210, 200:245] += contrast
+            image[186:200, 210:235] -= contrast * 0.7
+        finder.add(np.repeat(image.clip(0, 255).astype(np.uint8)[..., None], 3, 2), t)
+    return finder.find()
+
+
+@pytest.mark.parametrize("level,contrast", [(120, 60), (120, -60), (22, 14)])
+def test_finder_reports_only_what_stopped(level, contrast):
+    found = road_video(level, contrast)
+    assert len(found) == 1
+    assert 45 <= found[0].start <= 55 and found[0].end >= 115
+    x1, y1, x2, y2 = found[0].bbox
+    assert abs((x1 + x2) / 2 - 222) < 8 and abs((y1 + y2) / 2 - 195) < 8
+
+
+def test_dark_frames_gain_contrast_and_daylight_is_untouched():
+    rng = np.random.default_rng(1)
+    dark = rng.integers(5, 25, (240, 320, 3), dtype=np.uint8)
+    assert brighten_if_dark(dark).std() > dark.std() * 1.3
+    day = dark + 120
+    assert brighten_if_dark(day) is day
+
+
+def test_pieces_of_a_stopped_vehicle_become_one_continuous_track():
+    pieces = [
+        *[seen(1, t / 5, 300) for t in range(50)],
+        *[seen(2, t / 5, 302, name="truck") for t in range(70, 75)],
+        *[seen(3, t / 5, 301) for t in range(200, 300)],
+    ]
+    clock = [seen(99, t / 5, 20 + t * 2, y=100) for t in range(300)]
+    here = [StoppedObject((270, 270, 332, 330), 0, 60)]
+    joined = [o for o in join_stopped_tracks(pieces + clock, here) if o.track_id != 99]
+    assert {(o.track_id, o.object_type) for o in joined} == {(1, "car")}
+    assert max(np.diff([o.timestamp for o in joined])) < 0.21
+    # Without proof that it stayed there, a 25 s absence is not bridged.
+    apart = join_stopped_tracks(pieces + clock, [])
+    assert {o.track_id for o in apart} == {1, 3, 99}
+
+
+def two_way_traffic(seconds=360, stop=None, leaves=None, recognised=True):
+    """Two opposite streams. From `stop`, traffic going right queues behind one vehicle."""
+    rows = []
+    for n in range(120):
+        for t in np.arange(n * 3, min(seconds, n * 3 + 14), 0.5):
+            rows.append(seen(1000 + n, float(t), 1000 - (t - n * 3) * 70, y=100))
+    blocked = 0
+    for n in range(120):
+        enter = n * 3.0
+        slot = None
+        if stop is not None and enter + 8.5 > stop and enter < (leaves or seconds):
+            slot = 600 - blocked * 75
+            blocked += 1
+        if slot is not None and slot < 40:
+            break
+        for t in np.arange(enter, seconds, 0.5):
+            x = 20 + (t - enter) * 70
+            if slot is not None:
+                x = min(x, slot)
+                if slot == 600 and leaves is not None and t > leaves:
+                    x = 600 + (t - leaves) * 70
+            if x > 1000:
+                break
+            if slot == 600 and not recognised:
+                continue
+            rows.append(seen(n + 1, float(t), x))
+    return rows
+
+
+def investigate(rows, stopped=()):
+    moved, regions = describe_movement(rows, list(stopped), [], 1024, 400, CFG)
+    jam, _ = detect_congestion(moved, regions, 1024, 400, CFG)
+    return moved, jam, select_cause(rank_candidates(moved, jam, regions, CFG, 1024), CFG)
+
+
+def test_travel_directions_are_found_without_drawn_lanes():
+    regions, membership = infer_regions(two_way_traffic(), 1024, 400)
+    assert sorted(round(r.direction[0]) for r in regions) == [-1, 1]
+    assert membership[5] != membership[1005]
+
+
+def test_breakdown_is_named_without_drawn_lanes():
+    rows = two_way_traffic(stop=60)
+    _, jam, cause = investigate(rows)
+    assert jam.detected and cause.type == "stalled_vehicle"
+    subject = next(o for o in rows if o.track_id == cause.suspected_track_id)
+    last = [o for o in rows if o.track_id == subject.track_id][-1]
+    assert (last.bbox[0] + last.bbox[2]) / 2 == 600
+
+
+def test_unrecognised_object_can_be_the_cause():
+    rows = two_way_traffic(stop=60, recognised=False)
+    _, jam, cause = investigate(rows, [StoppedObject((565, 270, 632, 330), 60, 360)])
+    assert jam.detected and cause.type == "unidentified_obstruction"
+    assert cause.object_type == UNIDENTIFIED
+
+
+def test_vehicle_that_leaves_early_is_not_blamed():
+    _, jam, cause = investigate(two_way_traffic(stop=60, leaves=110))
+    assert jam.detected and cause.type == "unknown"
+
+
+def test_free_flow_has_no_jam_and_no_cause():
+    _, jam, cause = investigate(two_way_traffic())
+    assert not jam.detected and cause.type == "unknown"
+
+
+def test_highlight_follows_the_subject_between_sightings():
+    rows = [seen(1, 10, 100), seen(1, 20, 200)]
+    assert subject_box(rows, 15) == (120, 270, 180, 330)
+    assert subject_box(rows, 20.5) == (170, 270, 230, 330)
+    assert subject_box(rows, 30) is None
+    image = np.zeros((400, 640, 3), np.uint8)
+    draw_highlight(image, (120, 270, 180, 330), "Suspected cause")
+    assert image[270:331, 120].any(axis=1).all()
+
+
+def test_vehicle_already_stopping_when_the_video_opens_is_not_blamed():
+    rows = two_way_traffic(stop=60)
+    blocker = investigate(rows)[2].suspected_track_id
+    early = [seen(blocker, t / 2, min(600, 560 + 40 * t)) for t in range(720)]
+    _, jam, cause = investigate([o for o in rows if o.track_id != blocker] + early)
+    assert jam.detected and cause.type == "unknown"
+
+
+def test_a_late_follower_does_not_inherit_an_earlier_stop():
+    """A vehicle that takes a spot someone else had is not credited with their arrival."""
+    clock = [seen(99, t / 5, 20 + t, y=100) for t in range(600)]
+    earlier = [seen(1, t / 5, 300) for t in range(100, 300)]
+    later = [seen(2, t / 5, 318) for t in range(400, 600)]
+    spot = [StoppedObject((275, 270, 345, 330), 20, 120)]
+    joined = join_stopped_tracks(clock + earlier + later, spot)
+    second = [o for o in joined if o.track_id == 2]
+    assert not second or second[0].timestamp >= 80

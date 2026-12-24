@@ -16,6 +16,7 @@ class CauseType(StrEnum):
     pothole_or_road_damage = "pothole_or_road_damage"
     flooded_road = "flooded_road"
     traffic_signal_failure = "traffic_signal_failure"
+    unidentified_obstruction = "unidentified_obstruction"
     unknown = "unknown"
 
 
@@ -68,6 +69,8 @@ class Observation(BaseModel):
     stationary_duration: float = 0
     movement: str = "moving_normally"
     kmh: float | None = None
+    # True when the box was carried over from nearby frames rather than detected.
+    inferred: bool = False
 
 
 class Congestion(BaseModel):

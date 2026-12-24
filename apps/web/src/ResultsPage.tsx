@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "./api";
+import { CauseHighlight } from "./CauseHighlight";
 import { causes, confidenceLabel, human, stamp, type Report } from "./types";
 
 export function PlateResult({ report }: { report: Report }) {
@@ -240,6 +241,7 @@ export function ResultsPage() {
   });
   const player = useRef<HTMLVideoElement>(null),
     [time, setTime] = useState(0),
+    [playing, setPlaying] = useState(false),
     [boxes, setBoxes] = useState(true),
     [tab, setTab] = useState("evidence"),
     [deleting, setDeleting] = useState(false),
@@ -273,7 +275,7 @@ export function ResultsPage() {
           : best,
       undefined,
     );
-    return row ? [row] : [];
+    return row && row.track_id !== r.cause.suspected_track_id ? [row] : [];
   });
   const best = r.evidence.find(
       (a) => a.id === r.fallback_subject_frame.asset_id,
@@ -367,6 +369,8 @@ export function ResultsPage() {
                 src={r.video.url}
                 controls
                 onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+                onPlay={() => setPlaying(true)}
+                onPause={() => setPlaying(false)}
                 preload="metadata"
               />
               {boxes && (
@@ -382,11 +386,7 @@ export function ResultsPage() {
                         y={o.bbox[1]}
                         width={o.bbox[2] - o.bbox[0]}
                         height={o.bbox[3] - o.bbox[1]}
-                        stroke={
-                          o.track_id === r.cause.suspected_track_id
-                            ? "#f1bf7b"
-                            : "#77d6c2"
-                        }
+                        stroke={"#77d6c2"}
                         fill="none"
                         strokeWidth="3"
                       />
@@ -405,6 +405,11 @@ export function ResultsPage() {
                   ))}
                 </svg>
               )}
+              <CauseHighlight
+                report={r}
+                time={time}
+                player={playing ? player : undefined}
+              />
             </div>
             <div className="timeline">
               <div className="timeline-heading">
