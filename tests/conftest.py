@@ -6,6 +6,9 @@ ROOT = tempfile.mkdtemp(prefix="traffic-tests-")
 os.environ["STORAGE_ROOT"] = ROOT
 os.environ["DATABASE_URL"] = f"sqlite:///{ROOT}/test.db"
 os.environ["OCR_ENABLED"] = "false"
+# Short clips keep the suite fast; the six-minute rule has its own tests.
+os.environ["MIN_DURATION_SECONDS"] = "0"
+os.environ["ANALYSIS_CONFIG"] = "config/simulation.json"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

@@ -36,6 +36,17 @@ def validate_header(path: Path, filename: str, mime: str) -> None:
         raise VideoError("File signature does not match a supported video container.")
 
 
+def check_length(duration: float) -> None:
+    """Reject clips too short to separate a real incident from a pause."""
+    minimum = settings().min_duration_seconds
+    # One second of slack: re-encoding and container rounding can trim a few frames.
+    if duration < minimum - 1:
+        raise VideoError(
+            f"Video is {duration / 60:.1f} minutes long. Upload at least {minimum / 60:g} minutes, "
+            "so that a real traffic incident can be told apart from a temporary pause."
+        )
+
+
 def probe(path: Path) -> dict[str, Any]:
     try:
         result = subprocess.run(
@@ -64,6 +75,7 @@ def probe(path: Path) -> dict[str, Any]:
         width, height = int(stream["width"]), int(stream["height"])
         if not (0 < fps <= 120 and 0 < duration <= settings().max_duration_seconds):
             raise VideoError(f"Video must be ≤ {settings().max_duration_seconds}s and 1–120 FPS.")
+        check_length(duration)
         if width < 32 or height < 32 or width * height > settings().max_pixels:
             raise VideoError("Resolution must be between 32×32 and 3840×2160 pixels.")
         if duration * min(fps, settings().inference_fps) > settings().max_samples:

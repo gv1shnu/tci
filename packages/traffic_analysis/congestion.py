@@ -39,8 +39,13 @@ def detect_congestion(
                 -1,
             )
         occupancy = float(np.sum(mask * road) / max(1, np.sum(road)))
-        slow = sum(o.speed < cfg["slow_speed"] for o in rows)
-        median = float(np.median([o.speed for o in rows]))
+        # A dense road that only crawls is congested too; a sparse one must nearly stop.
+        crawling = occupancy >= cfg.get("crawl_occupancy", 1.0)
+        limit = cfg.get("crawl_speed", cfg["slow_speed"]) if crawling else cfg["slow_speed"]
+        # A first sighting has no measured movement, so it must never look slow.
+        speeds = [2 * limit if o.movement == "unmeasured" else o.speed for o in rows]
+        slow = sum(s < limit for s in speeds)
+        median = float(np.median(speeds))
         metric: dict[str, Any] = {
             "timestamp": timestamp,
             "region": region_id,
@@ -52,7 +57,8 @@ def detect_congestion(
         }
         metrics.append(metric)
         window = windows[region_id]
-        if window and timestamp - window[-1]["timestamp"] > 1:
+        tolerance = cfg.get("dropout_tolerance_seconds", 0.6)
+        if window and timestamp - window[-1]["timestamp"] > max(1, tolerance):
             window.clear()
             active.pop(region_id, None)
         window.append(metric)
@@ -63,14 +69,13 @@ def detect_congestion(
         baseline = min(m["queue_size"] for m in previous)
         qualifying = (
             len(rows) >= cfg["min_vehicles"]
-            and median < cfg["slow_speed"]
+            and median < limit
             and metric["slow_fraction"] >= cfg["slow_fraction"]
             and occupancy >= cfg["min_occupancy"]
         )
         metric["qualifying"] = qualifying
-        # Brief dips (a queued vehicle missed for a sample or two under occlusion)
+        # Brief dips (queued vehicles missed under occlusion, or one stop-and-go wave)
         # neither end an event nor restart the persistence timer.
-        tolerance = cfg.get("dropout_tolerance_seconds", 0.6)
         if not qualifying:
             last = next((m["timestamp"] for m in reversed(previous) if m["qualifying"]), None)
             if last is None or timestamp - last > tolerance:
@@ -86,7 +91,10 @@ def detect_congestion(
         growth = slow - baseline >= cfg["queue_growth"]
         # An already congested clip can be detected, but attribution will lack precedence.
         dense_at_start = persistence >= cfg["persistence_seconds"] * 2
-        if persistence >= cfg["persistence_seconds"] and (growth or dense_at_start):
+        # Isolated slow samples bridged by the tolerance are not a sustained jam.
+        since = sum(m["timestamp"] >= run[-1]["timestamp"] for m in previous)
+        sustained = len(run) / since >= cfg.get("persistence_share", 0.0)
+        if persistence >= cfg["persistence_seconds"] and sustained and (growth or dense_at_start):
             metric["event_confirmed"] = True
             severity = min(
                 1.0,

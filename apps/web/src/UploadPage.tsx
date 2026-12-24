@@ -30,6 +30,7 @@ export function UploadPage() {
     queryFn: () =>
       api<{
         max_upload_mb: number;
+        min_duration_seconds: number;
         max_duration_seconds: number;
         mode: string;
       }>("/config"),
@@ -139,8 +140,9 @@ export function UploadPage() {
             )}
             <div className="file-guidance">
               MP4, MOV, MKV, AVI <i /> Up to {max} MB <i />{" "}
+              {Math.ceil((config.data?.min_duration_seconds ?? 360) / 60)} to{" "}
               {Math.floor((config.data?.max_duration_seconds ?? 600) / 60)} min
-              max
+              long
             </div>
           </div>
           {error && (

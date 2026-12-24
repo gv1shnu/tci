@@ -287,6 +287,7 @@ def counters(db: Session = Depends(get_session)):
 def public_config():
     return {
         "max_upload_mb": settings().max_upload_mb,
+        "min_duration_seconds": settings().min_duration_seconds,
         "max_duration_seconds": settings().max_duration_seconds,
         "mode": settings().device,
     }

@@ -15,13 +15,13 @@ from pathlib import Path
 from packages.cause_attribution.scoring import rank_candidates, select_cause
 from packages.evaluation.scenarios import battery
 from packages.evaluation.simulation import run
-from packages.shared.config import thresholds
+from packages.shared.config import SIMULATION_CONFIG, thresholds
 from packages.tracking.motion import calculate_motion
 from packages.traffic_analysis.congestion import detect_congestion
 
 
 def evaluate_simulation() -> dict:
-    cfg = thresholds()
+    cfg = thresholds(SIMULATION_CONFIG)
     details = []
     for scenario in battery():
         rows, gt = run(scenario)

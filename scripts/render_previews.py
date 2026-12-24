@@ -18,7 +18,7 @@ import numpy as np
 from packages.cause_attribution.scoring import rank_candidates, select_cause
 from packages.evaluation import scenarios as sc
 from packages.evaluation.simulation import run
-from packages.shared.config import thresholds
+from packages.shared.config import SIMULATION_CONFIG, thresholds
 from packages.tracking.motion import calculate_motion
 from packages.traffic_analysis.congestion import detect_congestion
 
@@ -99,7 +99,7 @@ def _draw(frame, obs_at, region, cause, congestion, t, title):
 
 
 def render(scenario_name: str, title: str, out: Path) -> Path:
-    cfg = thresholds()
+    cfg = thresholds(SIMULATION_CONFIG)
     scenario = getattr(sc, scenario_name)()
     rows, _ = run(scenario)
     obs = calculate_motion(rows, scenario.regions, 720, 720, cfg)

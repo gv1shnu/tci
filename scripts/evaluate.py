@@ -12,13 +12,13 @@ from sklearn.metrics import precision_score, recall_score
 from fixtures.synthetic import road, trajectories
 from packages.cause_attribution.scoring import rank_candidates, select_cause
 from packages.evaluation.metrics import detection_counts
-from packages.shared.config import thresholds
+from packages.shared.config import SIMULATION_CONFIG, thresholds
 from packages.tracking.motion import calculate_motion
 from packages.traffic_analysis.congestion import detect_congestion
 
 
 def evaluate(sample: Path | None = None) -> dict:
-    cfg = thresholds()
+    cfg = thresholds(SIMULATION_CONFIG)
     scenarios = {
         "flow": False,
         "queue": True,

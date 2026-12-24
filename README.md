@@ -1,14 +1,17 @@
 # Traffic Cause Investigator
 
-An evidence-first browser workspace for understanding sustained traffic congestion. Upload fixed-camera footage, define the road, follow an asynchronous investigation, inspect tracked subjects and evidence, then record a human review.
+An evidence-first browser workspace for understanding sustained traffic congestion. Upload six to ten minutes of fixed-camera footage, define the road, follow an asynchronous investigation, inspect tracked subjects and evidence, then record a human review.
 
-Built with Indian mixed traffic in mind: configurable road regions and directions, relative movement rather than uncalibrated speed claims, Indian registration formats including BH-series, and a public Bengaluru CCTV detection evaluation. The default model remains a generic pretrained detector; this repository does **not** claim field-validated Indian causal or plate-recognition accuracy.
+Built with Indian mixed traffic in mind: configurable road regions and directions, relative movement rather than uncalibrated speed claims, Indian registration formats including BH-series, and a public Bengaluru CCTV detection evaluation. Two public pretrained detectors run together: a general YOLO model and an Indian-traffic model from IISc. This repository does **not** claim field-validated Indian causal or plate-recognition accuracy.
 
 > This system produces probabilistic incident assessments for human review. It must not be used as the sole basis for enforcement, identification, or accusations.
 
 ## Rendered 3D showcase
 
-**Live site: [www.vishnugandarapu.in/traffic](https://www.vishnugandarapu.in/traffic/)** — all five annotated scenarios with the pipeline's conclusion and the ground truth.
+> These short simulated clips were made before the six-minute minimum. They use the
+> short-clip thresholds in `config/simulation.json`, not the ones applied to uploads.
+
+**Live site: [www.vishnugandarapu.in/tci](https://www.vishnugandarapu.in/tci/)** — all five annotated scenarios with the pipeline's conclusion and the ground truth.
 
 ![Stalled car: real detections, queue and suspected cause on a rendered street](docs/previews/sim3d_stalled_car.gif)
 
@@ -49,8 +52,8 @@ Results page — real track overlays, the `unknown` assessment, evidence, and th
 
 ![Results walkthrough](docs/previews/app_results.gif)
 
-The generic COCO detector does not yet recognise autorickshaws (visible in the clip) as
-a distinct class — one of the documented gaps under **Known limitations**.
+These captures were made with the general detector only, before the Indian-traffic detector
+was added, so autorickshaws in the clip are not labelled as such.
 
 ## Reasoning-layer previews
 
@@ -73,11 +76,12 @@ and the machine-readable [docs/simulation-evaluation.json](docs/simulation-evalu
 
 ## What works
 
+- A six-minute minimum clip, and a jam must last about two minutes before it counts, so a red light is not reported as an incident.
 - Validated MP4/MOV/MKV/AVI uploads; streamed storage, real upload progress, recent investigations.
 - Reusable camera polygons and traffic directions, with an explicit whole-road fallback.
 - PostgreSQL-backed jobs dispatched to Redis/Celery; real SSE progress, cancellation, retries and stage timings.
-- Real YOLO11n detection and ByteTrack tracking; sampled inference and browser-synchronized boxes/IDs.
-- Relative movement, occupancy, sustained congestion, candidate ranking, factor scores and conservative `unknown` outcomes.
+- Real YOLO11n and IISc UVH-26 YOLO11s detection, merged into one ByteTrack pass; sampled inference and browser-synchronized boxes/IDs.
+- Relative movement, occupancy, sustained congestion (standstill or dense crawling traffic), candidate ranking, factor scores and conservative `unknown` outcomes.
 - Candidate-only YOLO plate detection and EasyOCR; independent detector/OCR thresholds, multi-frame consensus, raw readings and null rejection.
 - Original/annotated best subject frames, representative before/during/after frames and an MP4 evidence clip; optional bystander redaction.
 - Click-to-seek evidence timeline, alternatives, review corrections and downloadable versioned JSON reports.
@@ -104,6 +108,7 @@ Open **[http://localhost:8080](http://localhost:8080)**. The frontend is loopbac
 ```sh
 docker compose logs -f worker
 docker compose exec api python scripts/generate_fixtures.py
+# The smoke clip is 18 s long: set MIN_DURATION_SECONDS=0 in .env.docker for this step only.
 docker compose exec api python scripts/smoke_http.py \
   --base http://api:8000 --video storage/fixtures/no_congestion.mp4
 docker compose down              # keep media and database volumes
@@ -170,7 +175,9 @@ CPU is the default and was exercised. Set `DEVICE=auto` for automatic PyTorch de
 | Setting | Default | Purpose |
 |---|---|---|
 | `MAX_UPLOAD_MB` | 250 | Per-file upload ceiling |
+| `MIN_DURATION_SECONDS` | 360 | Minimum clip duration, so an incident can be told apart from a pause |
 | `MAX_DURATION_SECONDS` | 600 | Maximum clip duration |
+| `INDIAN_MODEL_PATH` | models/uvh26_yolo11s.pt | IISc Indian-traffic detector; if the file is missing, only the general model runs |
 | `INFERENCE_FPS` | 5 | Time-based model sampling |
 | `MAX_PIXELS` | 8294400 | Maximum decoded frame area |
 | `MAX_SAMPLES` | 6000 | Inference sample budget |
@@ -181,7 +188,7 @@ CPU is the default and was exercised. Set `DEVICE=auto` for automatic PyTorch de
 | `CORS_ORIGINS` | local origins | JSON list of permitted browser origins |
 | `ANALYSIS_CONFIG` | config/analysis.json | Thresholds, weights and plate formats |
 
-`config/analysis.json` contains congestion thresholds and causal weights. Each job snapshots this configuration and reports its version. Camera configuration is similarly snapshotted.
+`config/analysis.json` holds the thresholds for uploaded footage; `config/simulation.json` holds the short-clip thresholds used by the fixtures and simulations. They contain congestion thresholds and causal weights. Each job snapshots this configuration and reports its version. Camera configuration is similarly snapshotted.
 
 ## Architecture
 
@@ -263,14 +270,15 @@ uv run python scripts/evaluate.py --indian-sample storage/datasets/uvh26 \
 
 The committed [evaluation report](docs/evaluation-results.json) contains deterministic rule results and actual YOLO inference on four public UVH-26 Indian CCTV stills. The generic model achieved **56.25% detection precision and 50% recall at IoU 0.5** on that tiny, nonrepresentative sample. Unsupported autorickshaws are counted as misses. This is diagnostic evidence for fine-tuning, not a production benchmark. Source attribution and retrieval details are in [data sources](docs/data-sources.md).
 
-Final local verification: **51 backend tests and 8 frontend tests passed**, together with Ruff, mypy, ESLint, TypeScript and the production build. See [verification details](docs/verification.md).
+Final local verification: **63 backend tests and 8 frontend tests passed**, together with Ruff, mypy, ESLint, TypeScript and the production build. See [verification details](docs/verification.md).
 
 Tests inject explicit synthetic adapters only inside test code. Production has no mock inference or hard-coded incident path. Frontend tests cover validation, upload progress, job state, accepted/unreadable plates and manual corrections. Backend tests cover motion, congestion, scoring, OCR consensus, quality, schema validation, media normalization, upload/report/review/delete, failures, retries and checkpoints. Native smoke testing uses real Celery, PostgreSQL, Redis and model inference.
 
 ## Known limitations and next improvements
 
 - Only the most severe congestion interval is reported. Camera motion, signal queues, shadow/occlusion, perspective and Indian mixed traffic can distort results.
-- The generic detector does not have an autorickshaw class. Fine-tune/evaluate an Indian-road detector before trusting dense mixed traffic results. Public still-image samples cannot validate incident causality.
+- Autorickshaws and two-wheelers come from the IISc detector, which sometimes labels other vehicles as autorickshaws. Two detectors roughly double the CPU time.
+- Vehicles parked on the road for the whole clip can look like a standstill. Draw road regions that leave out parking. Public still-image samples cannot validate incident causality.
 - Collision, transverse lane blocking, roadwork, debris, potholes, flooding and signal failure require additional detectors/event evidence. Their schema/review categories exist; unsupported evidence returns unknown rather than fabricated detection.
 - Motion and causal scores are heuristics, not calibrated probabilities. Camera regions are required for reliable directional attribution. Real enforcement or identification is outside scope.
 - Plate localization/OCR is implemented, but real Indian plate exact-match/character accuracy is unmeasured. No inferred characters are filled in.

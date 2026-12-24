@@ -24,7 +24,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from packages.shared.config import thresholds
+from packages.shared.config import SIMULATION_CONFIG, thresholds
 from packages.shared.schemas import Observation, Region
 from packages.simulation3d.evaluate import evaluate
 from packages.tracking.motion import calculate_motion
@@ -76,7 +76,7 @@ def main() -> None:
     timeline = json.loads((folder / "analysis" / "timeline.json").read_text())
     raw = json.loads((folder / "analysis" / "tracks.json").read_text())["observations"]
 
-    cfg = thresholds()
+    cfg = thresholds(SIMULATION_CONFIG)
     regions = [Region.model_validate(r) for r in gt["regions"]]
     width, height = gt["width"], gt["height"]
     obs = calculate_motion(

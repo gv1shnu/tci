@@ -22,7 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cp .env.example .env
+      # The smoke clip is 18 s long, so this job switches off the six-minute minimum.
+      - run: cp .env.example .env && echo "MIN_DURATION_SECONDS=0" >> .env
       - run: docker compose config --quiet
       - run: docker compose build
       - run: docker compose run --rm worker python scripts/download_models.py --ocr

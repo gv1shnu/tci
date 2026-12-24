@@ -13,9 +13,12 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     storage_root: Path = Path("storage")
     model_path: str = "models/yolo11n.pt"
+    indian_model_path: str = "models/uvh26_yolo11s.pt"
     device: str = "cpu"
     plate_model_path: str = "models/license_plate.pt"
     max_upload_mb: int = Field(default=250, ge=1, le=2048)
+    # Shorter clips cannot separate a real incident from a pause such as a red light.
+    min_duration_seconds: int = Field(default=360, ge=0, le=3600)
     max_duration_seconds: int = Field(default=600, ge=1, le=3600)
     max_pixels: int = 3840 * 2160
     inference_fps: float = Field(default=5, ge=0.5, le=30)
@@ -26,7 +29,11 @@ class Settings(BaseSettings):
     analysis_config: Path = Path("config/analysis.json")
     rate_limit_per_minute: int = 120
     max_samples: int = Field(default=6000, ge=1, le=30000)
-    max_observations: int = Field(default=200000, ge=100, le=1000000)
+    max_observations: int = Field(default=400000, ge=100, le=1000000)
+
+
+# Short labelled simulations cannot hold a two-minute jam, so they use their own thresholds.
+SIMULATION_CONFIG = Path("config/simulation.json")
 
 
 @lru_cache
@@ -34,5 +41,5 @@ def settings() -> Settings:
     return Settings()
 
 
-def thresholds() -> dict[str, Any]:
-    return json.loads(settings().analysis_config.read_text())
+def thresholds(path: Path | None = None) -> dict[str, Any]:
+    return json.loads((path or settings().analysis_config).read_text())
