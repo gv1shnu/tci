@@ -17,6 +17,7 @@
   "stationary_seconds": 30.0,
   "onset_tolerance_seconds": 5.0,
   "opening_seconds": 2.0,
+  "same_moment_seconds": 1.0,
   "plate_ocr_threshold": 0.85,
   "plate_detection_threshold": 0.7,
   "plate_quality_threshold": 0.45,

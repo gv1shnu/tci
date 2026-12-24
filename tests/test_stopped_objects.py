@@ -185,3 +185,40 @@ def test_parked_vehicles_beside_free_flowing_traffic_are_not_a_jam():
     everything = [o.model_copy(update={"region": "whole_road"}) for o in moved]
     assert detect_congestion(everything, [], 1024, 400, CFG)[0].detected
     assert not detect_congestion(as_whole_road(moved), [], 1024, 400, CFG)[0].detected
+
+
+def test_road_sign_ahead_does_not_excuse_the_blocker():
+    sign = [seen(5000, t / 2, 900, name="stop sign") for t in range(720)]
+    _, jam, cause = investigate(two_way_traffic(stop=60) + sign)
+    assert jam.detected and cause.type == "stalled_vehicle"
+
+
+def test_vehicle_partly_hidden_when_it_reappears_keeps_its_track():
+    def sliver(t):
+        row = seen(2, t, 300)
+        return row.model_copy(update={"bbox": (270.0, 270.0, 303.0, 330.0)})
+
+    pieces = [
+        *[seen(1, t / 5, 300) for t in range(50)],
+        *[sliver(t / 5) for t in range(80, 86)],
+        *[seen(2, t / 5, 300) for t in range(86, 150)],
+        # The tracker starts a third number shortly before it gives up the second.
+        *[seen(3, t / 5, 300) for t in range(147, 220)],
+    ]
+    clock = [seen(99, t / 5, 20 + t * 2, y=100) for t in range(220)]
+    joined = [o for o in join_stopped_tracks(pieces + clock, []) if o.track_id != 99]
+    assert {o.track_id for o in joined} == {1}
+    assert max(np.diff([o.timestamp for o in joined])) < 0.21
+
+
+def test_of_two_vehicles_stopping_together_the_front_one_is_the_cause():
+    rows = two_way_traffic(stop=60)
+    blocker = investigate(rows)[2].suspected_track_id
+    # The follower's stop is measured at the same moment as the blocker's.
+    stop = next(o.timestamp for o in rows if o.track_id == blocker and o.bbox[0] == 570)
+    follower = [
+        seen(blocker + 1, t / 2, min(525.0, 525 + (t / 2 - stop) * 70))
+        for t in range(round(stop * 2) - 14, 720)
+    ]
+    rows = [o for o in rows if o.track_id != blocker + 1] + follower
+    assert investigate(rows)[2].suspected_track_id == blocker

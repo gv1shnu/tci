@@ -73,6 +73,10 @@ def aggregate(scores: dict[str, float], cfg: dict) -> float:
     return round(value, 4)
 
 
+# Roadside objects a detector reports; they never move, so they never head a queue.
+FIXTURES = {"traffic light", "stop sign"}
+
+
 def rank_candidates(
     observations: list[Observation],
     incident: Congestion,
@@ -132,14 +136,20 @@ def rank_candidates(
         # A subject already queued behind an earlier downstream stop is a follower,
         # even when it precedes the aggregate congestion threshold.
         # An arrival seen only by the stopped-object finder is timed to within about ten
-        # seconds, so it must beat its rivals by more than that.
-        blur = 10.0 if history[tid][0].inferred else -0.1
+        # seconds, so it must beat its rivals by more than that. Once a detector has seen the
+        # subject resting there, it cannot have arrived any later.
+        # Two vehicles that stop within the same moment are a leader and its follower.
+        latest_arrival = stopped_at + cfg.get("same_moment_seconds", -0.1)
+        if history[tid][0].inferred:
+            seen = next((o.timestamp for o in history[tid] if not o.inferred), float("inf"))
+            latest_arrival = max(latest_arrival, min(stopped_at + 10.0, seen))
         prior_downstream = any(
             other_id != tid
+            and other_rows[0].object_type not in FIXTURES
             and any(
                 p.region == incident.region
                 and p.stationary_duration >= cfg["stationary_seconds"]
-                and p.timestamp - p.stationary_duration < stopped_at + blur
+                and p.timestamp - p.stationary_duration < latest_arrival
                 and abs(p.timestamp - first.timestamp) < 0.25
                 and np.dot(center(p) - center(first), direction) > 0
                 for p in other_rows

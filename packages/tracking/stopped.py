@@ -16,6 +16,7 @@ from packages.vision.stopped import StoppedObject
 
 Box = tuple[float, float, float, float]
 UNIDENTIFIED = "unidentified"
+OVERLAP_SECONDS = 2.0
 
 
 def _shared(a: Box, b: Box) -> tuple[float, float]:
@@ -50,6 +51,19 @@ def _resting_box(*choices: list[Observation]) -> Box | None:
     return next((_median_box(rows) for rows in choices if _still(rows)), None)
 
 
+def _same_place(rest: Box, head: list[Observation], box: Box) -> float:
+    """How well a new track's first boxes fit where another vehicle was resting.
+
+    A vehicle that reappears from behind another is first seen as a sliver of itself, so
+    a box inside the resting place counts when the track soon grows to fill it.
+    """
+    share, inside = _shared(rest, box)
+    settled = _resting_box(head)
+    if share < 0.6 and inside >= 0.85 and settled:
+        return _shared(rest, settled)[0]
+    return share
+
+
 def _objects_at(stopped: list[StoppedObject], box: Box, timestamp: float) -> list[StoppedObject]:
     return [
         s
@@ -70,6 +84,7 @@ def join_stopped_tracks(
     for o in sorted(observations, key=lambda o: o.timestamp):
         tracks[o.track_id].append(o)
     joined: list[list[Observation]] = []
+    junctions: set[tuple[int, float]] = set()
     resting: list[Box | None] = []  # where each joined track ended, if it ended at rest
     for rows in sorted(tracks.values(), key=lambda r: r[0].timestamp):
         first, head_box = rows[0], _resting_box(rows[:5])
@@ -77,9 +92,10 @@ def join_stopped_tracks(
         for i, earlier in enumerate(joined if head_box else []):
             box = resting[i]
             gap = first.timestamp - earlier[-1].timestamp
-            if gap <= 0 or box is None or head_box is None:
+            # Two numbers for one vehicle can overlap briefly while the tracker switches over.
+            if gap <= -OVERLAP_SECONDS or box is None or head_box is None:
                 continue
-            same_place = _shared(box, head_box)[0]
+            same_place = _same_place(box, rows[:50], head_box)
             if same_place < 0.6 or (best and same_place <= best[0]):
                 continue
             seen_throughout = any(
@@ -89,7 +105,12 @@ def join_stopped_tracks(
             if gap <= limit or seen_throughout:
                 best = (same_place, i)
         if best:
-            joined[best[1]].extend(rows)
+            earlier = joined[best[1]]
+            rows = [o for o in rows if o.timestamp > earlier[-1].timestamp]
+            if not rows:
+                continue
+            junctions.add((rows[0].track_id, rows[0].timestamp))
+            earlier.extend(rows)
             resting[best[1]] = _resting_box(joined[best[1]][-25:], rows[-5:])
         else:
             joined.append(list(rows))
@@ -107,7 +128,8 @@ def join_stopped_tracks(
             result.append(previous.model_copy(update={"object_type": name}))
         for o in rows:
             if previous and o.timestamp - previous.timestamp > 1.5 * step:
-                if _shared(previous.bbox, o.bbox)[0] >= 0.6:
+                share = _shared(previous.bbox, o.bbox)[0]
+                if share >= 0.6 or (o.track_id, o.timestamp) in junctions:
                     result.extend(_held(previous, o, track_id, name, stamps))
             result.append(o.model_copy(update={"track_id": track_id, "object_type": name}))
             previous = o

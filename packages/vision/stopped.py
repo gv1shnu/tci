@@ -83,12 +83,13 @@ class StoppedObjectFinder:
                 x, y = xs.min(), ys.min()
                 w, h = xs.max() - x + 1, ys.max() - y + 1
                 blob = core
+                start = self._arrives(blob, np.median(after[self.settle // 2 :], axis=0), empty, k)
                 end = self._leaves(blob, settled, k + self.settle)
                 s = self.scale
                 found.append(
                     StoppedObject(
                         (float(x * s), float(y * s), float((x + w) * s), float((y + h) * s)),
-                        self.times[k][0],
+                        start,
                         end,
                     )
                 )
@@ -109,6 +110,17 @@ class StoppedObjectFinder:
             return float(np.mean(cv2.magnitude(gx, gy)[inside]))
 
         return edges(settled) > 1.3 * edges(empty)
+
+    def _arrives(self, blob: np.ndarray, settled: np.ndarray, empty: np.ndarray, k: int) -> float:
+        """When the spot first looks more like the resting object than like the empty road.
+
+        A faint object at night passes the change test some seconds before it is there.
+        """
+        for j in range(k, k + self.settle):
+            now = self.images[j][blob]
+            if np.mean(np.abs(now - settled[blob])) < np.mean(np.abs(now - empty[blob])):
+                return self.times[j][0]
+        return self.times[k][0]
 
     def _leaves(self, blob: np.ndarray, settled: np.ndarray, k: int) -> float:
         gone = 0
