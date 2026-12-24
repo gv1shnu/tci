@@ -8,27 +8,40 @@ Built with Indian mixed traffic in mind: configurable road regions and direction
 
 ## What goes in, what comes out
 
-**Input:** a 6 to 10 minute video (MP4, MOV, MKV or AVI, up to 250 MB) from a camera that does not move. Drawing the road lanes is optional, but without them the app will not name a cause.
+**Input:** a 6 to 10 minute video (MP4, MOV, MKV or AVI, up to 250 MB) from a camera that does not move. Day or night. Drawing the road lanes is optional: without them, the app works out traffic direction from how vehicles move.
 
-**Output:** a report saying whether there was a lasting jam, when it started and ended, the suspected cause or `unknown`, and the frames and clip that support it. A person reviews and corrects it.
+**Output:** a report saying whether there was a lasting jam, when it started and ended, the suspected cause or `unknown`, and the frames and clip that support it. The suspected cause stays highlighted in red for as long as it is in view. A person reviews and corrects it.
 
 Shorter clips are rejected because a few seconds of stopped traffic may only be a red light. A jam must last about two minutes before it is reported.
 
 ## Checks on real video
 
-Seven real clips, each over six minutes. The four US clips had the road drawn; the others used the whole frame.
+Seven real clips, each over six minutes. The four US clips had the road drawn; the others had no lanes drawn.
 
 | Clip | Result |
 |---|---|
 | Hanoi rush hour, queues barely clearing | Jam found, cause `unknown` |
-| Same Hanoi road, queues keep clearing | No jam, as expected |
+| Same Hanoi road, busy but queues keep clearing | Jam reported on one approach, cause `unknown`; it may only be a long signal queue |
 | Free-flowing UK dual carriageway | No jam, as expected |
 | US motorway crawling in heavy traffic | Jam found, cause `unknown` |
 | US highway at night, crash with a long queue | Jam found, but the crash was **not** identified |
 | US motorway at night, lorry stopped at the edge, traffic passing | No jam, as expected |
-| US motorway pile-up in snow, 320×240 video | **Missed**: most vehicles were too small to detect |
+| US motorway pile-up in snow, 320×240 video | **Missed** with the road drawn; without it, a jam was found after four minutes, cause `unknown` |
 
-This is a small check, not an accuracy figure. The jam rule was adjusted after the night crash clip was first missed, so that row is not an independent test. The app has **not yet named a cause on real footage**. In the night crash the wrecked car is dark and about 15 pixels wide, and the detectors never picked it up, so the app answered `unknown` rather than blame a queued car. It has no crash detector. Analysing six minutes took about five minutes on a 4-core CPU.
+No clip had the wrong vehicle blamed. This is a small check, not an accuracy figure. The jam rule was adjusted after the night crash clip was first missed, so that row is not an independent test. The app has **not yet named a cause on real, unedited footage**. In the night crash the wrecked car is dark and about 15 pixels wide, and the detectors never picked it up, so the app answered `unknown` rather than blame a queued car. It has no crash detector. Analysing six minutes took about five minutes on a 4-core CPU.
+
+### Staged clips
+
+No openly usable clip of a real breakdown was found, so these were made by editing: real cars from the UK clip were placed on the same empty road and moved by a simple traffic model. The full app, with its real detectors, then analysed each six-minute video with no lanes drawn.
+
+| Clip | Result |
+|---|---|
+| Day, car breaks down in its lane at 64.3 s | Right car named, stop timed at 64.2 s |
+| The same scene darkened to night, broken-down car unlit | Right car named, stop timed at 64.2 s |
+| Day, repeated 95-second red lights | No jam, nobody blamed |
+| Night, all traffic crawling with nothing blocking it | Jam found, cause `unknown`, as expected |
+
+These clips were used while building the feature, so they show that it works in this scene, not how often it will work elsewhere.
 
 The clips are not included in this repository. Three of the US clips come from the AI City Challenge 2021 anomaly dataset.
 
@@ -306,7 +319,7 @@ Tests inject explicit synthetic adapters only inside test code. Production has n
 - Autorickshaws and two-wheelers come from the IISc detector, which sometimes labels other vehicles as autorickshaws. Two detectors roughly double the CPU time.
 - Vehicles parked on the road for the whole clip can look like a standstill. Draw road regions that leave out parking. Public still-image samples cannot validate incident causality.
 - Collision, transverse lane blocking, roadwork, debris, potholes, flooding and signal failure require additional detectors/event evidence. Their schema/review categories exist; unsupported evidence returns unknown rather than fabricated detection.
-- Motion and causal scores are heuristics, not calibrated probabilities. Camera regions are required for reliable directional attribution. Real enforcement or identification is outside scope.
+- Motion and causal scores are heuristics, not calibrated probabilities. Drawn camera regions give more reliable direction than the automatic method, especially at junctions. Real enforcement or identification is outside scope.
 - Plate localization/OCR is implemented, but real Indian plate exact-match/character accuracy is unmeasured. No inferred characters are filled in.
 - Redaction covers detected non-selected boxes and may miss subjects. Source media stays unredacted. Local storage is encryption-ready through an abstraction, not encrypted by this code.
 - The app is single-user and localhost-only by default. Add authentication, tenant isolation, TLS, encrypted storage and distributed quotas before hosting it for others.
