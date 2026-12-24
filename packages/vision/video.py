@@ -152,6 +152,10 @@ def read_frame(path: Path, timestamp: float):
         cap.set(cv2.CAP_PROP_POS_MSEC, max(0, timestamp) * 1000)
         ok, frame = cap.read()
         if not ok:
+            # At low frame rates the last frame starts well before the video ends.
+            cap.set(cv2.CAP_PROP_POS_FRAMES, max(0, cap.get(cv2.CAP_PROP_FRAME_COUNT) - 1))
+            ok, frame = cap.read()
+        if not ok:
             raise VideoError("Cannot decode requested evidence frame.")
         return frame
     finally:
