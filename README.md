@@ -28,7 +28,7 @@ Seven real clips, each over six minutes. The four US clips had the road drawn; t
 | US motorway at night, lorry stopped at the edge, traffic passing | No jam, as expected |
 | US motorway pile-up in snow, 320×240 video | **Missed** with the road drawn; without it, a jam was found after four minutes, cause `unknown` |
 
-No clip had the wrong vehicle blamed. This is a small check, not an accuracy figure. The jam rule was adjusted after the night crash clip was first missed, so that row is not an independent test. The app has **not yet named a cause on real, unedited footage**. In the night crash the wrecked car is dark and about 15 pixels wide, and the detectors never picked it up, so the app answered `unknown` rather than blame a queued car. It has no crash detector. Analysing six minutes took about five minutes on a 4-core CPU.
+No clip had the wrong vehicle blamed. After the latest changes these clips were re-scored from saved detections rather than fully re-run, and three US clips (the crawl and both night ones) could not use the new night boost or stopped-object finder because their videos had already been deleted. This is a small check, not an accuracy figure. The jam rule was adjusted after the night crash clip was first missed, so that row is not an independent test. The app has **not yet named a cause on real, unedited footage**. In the night crash the wrecked car is dark and about 15 pixels wide, and the detectors never picked it up, so the app answered `unknown` rather than blame a queued car. It has no crash detector. Analysing six minutes took about five minutes on a 4-core CPU.
 
 ### Staged clips
 
