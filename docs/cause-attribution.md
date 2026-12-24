@@ -20,7 +20,7 @@ Detectors often miss a broken-down vehicle, and trackers renumber it each time s
 
 ## Travel direction
 
-When no regions are drawn, `packages/traffic_analysis/flow.py` groups vehicles by heading (within 50 degrees, at least five vehicles, up to four groups) and treats each group as a road region. A track belongs to the region of its own heading or, if it never moved, of the traffic that used its spot. If no region shows a jam, the whole frame is checked, and then no cause can be named. A curved road or a busy junction can confuse this step; drawn regions always take priority.
+When no regions are drawn, `packages/traffic_analysis/flow.py` groups vehicles by heading (within 50 degrees, at least five vehicles, up to four groups) and treats each group as a road region. A track belongs to the region of its own heading or, if it never moved, of the traffic that used its spot. If no region shows a jam, all travel directions are checked together as one road, and then no cause can be named. Vehicles parked off the travelled road are left out of that check. A curved road or a busy junction can confuse this step; drawn regions always take priority.
 
 ## Scoring
 

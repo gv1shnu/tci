@@ -35,7 +35,7 @@ from packages.shared.schemas import (
 from packages.shared.storage import storage
 from packages.tracking.motion import summarize_tracks
 from packages.traffic_analysis.congestion import detect_congestion
-from packages.traffic_analysis.flow import describe_movement
+from packages.traffic_analysis.flow import as_whole_road, describe_movement
 from packages.vision.detector import VEHICLES, DetectorTracker, detector
 from packages.vision.highlight import draw_highlight, subject_box
 from packages.vision.quality import quality
@@ -228,7 +228,7 @@ class Investigation:
         )
         if not self.congestion.detected and not self.drawn and self.regions:
             # Mixed traffic with no clear directions can still jam as a whole.
-            whole = [o.model_copy(update={"region": "whole_road"}) for o in self.observations]
+            whole = as_whole_road(self.observations)
             congestion, metrics = detect_congestion(
                 whole, [], self.meta["width"], self.meta["height"], self.cfg
             )

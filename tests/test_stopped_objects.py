@@ -10,7 +10,7 @@ from packages.shared.config import thresholds
 from packages.shared.schemas import Observation
 from packages.tracking.stopped import UNIDENTIFIED, join_stopped_tracks
 from packages.traffic_analysis.congestion import detect_congestion
-from packages.traffic_analysis.flow import describe_movement, infer_regions
+from packages.traffic_analysis.flow import as_whole_road, describe_movement, infer_regions
 from packages.vision.enhance import brighten_if_dark
 from packages.vision.highlight import draw_highlight, subject_box
 from packages.vision.stopped import StoppedObject, StoppedObjectFinder
@@ -173,3 +173,15 @@ def test_a_late_follower_does_not_inherit_an_earlier_stop():
     joined = join_stopped_tracks(clock + earlier + later, spot)
     second = [o for o in joined if o.track_id == 2]
     assert not second or second[0].timestamp >= 80
+
+
+def test_parked_vehicles_beside_free_flowing_traffic_are_not_a_jam():
+    parked = [
+        seen(5000 + n, float(t), 30 + n * 40, y=370, size=36)
+        for n in range(24)
+        for t in np.arange(0, 360, 0.5)
+    ]
+    moved, _ = describe_movement(two_way_traffic() + parked, [], [], 1024, 400, CFG)
+    everything = [o.model_copy(update={"region": "whole_road"}) for o in moved]
+    assert detect_congestion(everything, [], 1024, 400, CFG)[0].detected
+    assert not detect_congestion(as_whole_road(moved), [], 1024, 400, CFG)[0].detected

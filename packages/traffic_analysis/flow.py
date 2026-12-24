@@ -113,3 +113,14 @@ def describe_movement(
     if not regions:
         regions, membership = infer_regions(observations, width, height)
     return calculate_motion(observations, regions, width, height, cfg, membership), regions
+
+
+def as_whole_road(observations: list[Observation]) -> list[Observation]:
+    """Treat all travel directions as one road.
+
+    Vehicles off the travelled road, such as those parked at a petrol station, are left
+    out: they never move, and would make free-flowing traffic look like a jam.
+    """
+    return [
+        o.model_copy(update={"region": "whole_road"}) for o in observations if o.region != "outside"
+    ]

@@ -26,7 +26,15 @@ Seven real clips, each over six minutes. The four US clips had the road drawn; t
 | US motorway crawling in heavy traffic | Jam found, cause `unknown` |
 | US highway at night, crash with a long queue | Jam found, but the crash was **not** identified |
 | US motorway at night, lorry stopped at the edge, traffic passing | No jam, as expected |
-| US motorway pile-up in snow, 320×240 video | **Missed** with the road drawn; without it, a jam was found after four minutes, cause `unknown` |
+| US motorway pile-up in snow, 320×240 video | **Missed**: most vehicles were too small to detect |
+
+Three more real clips come from fixed city cameras in Carmel, Indiana ([Roundabout-TAU](https://huggingface.co/datasets/yl4300/Roundabout-TAU), MIT licence). Traffic kept moving in all three, so the right answer is no jam and no cause.
+
+| Clip | Result |
+|---|---|
+| Day, two cars crash and stay on a roundabout (2 minutes, minimum length switched off) | No jam, as expected; both stopped cars were spotted |
+| Night, car hits a lamp post and stays on the road (8.5 minutes) | No jam, as expected; the wreck was only picked up part of the time |
+| Night, two cars collide and drive off (8 minutes) | A false jam at first, from cars parked at a petrol station; fixed, now no jam |
 
 No clip had the wrong vehicle blamed. After the latest changes these clips were re-scored from saved detections rather than fully re-run, and three US clips (the crawl and both night ones) could not use the new night boost or stopped-object finder because their videos had already been deleted. This is a small check, not an accuracy figure. The jam rule was adjusted after the night crash clip was first missed, so that row is not an independent test. The app has **not yet named a cause on real, unedited footage**. In the night crash the wrecked car is dark and about 15 pixels wide, and the detectors never picked it up, so the app answered `unknown` rather than blame a queued car. It has no crash detector. Analysing six minutes took about five minutes on a 4-core CPU.
 
