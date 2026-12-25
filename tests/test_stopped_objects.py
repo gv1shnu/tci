@@ -62,10 +62,21 @@ def test_finder_reports_only_what_stopped(level, contrast):
 
 def test_dark_frames_gain_contrast_and_daylight_is_untouched():
     rng = np.random.default_rng(1)
-    dark = rng.integers(5, 25, (240, 320, 3), dtype=np.uint8)
-    assert brighten_if_dark(dark).std() > dark.std() * 1.3
-    day = dark + 120
+    dusk = rng.integers(35, 55, (240, 320, 3), dtype=np.uint8)
+    assert brighten_if_dark(dusk).std() > dusk.std() * 1.3
+    day = dusk + 100
     assert brighten_if_dark(day) is day
+
+
+def test_night_frames_show_vehicles_despite_glare():
+    night = np.full((720, 1280, 3), 12, dtype=np.uint8)
+    night[300:340, 200:260] = 22  # an unlit vehicle
+    night[295:345, 600:680] = 60  # a headlight's glow on the vehicle that carries it
+    night[315:325, 635:645] = 255
+    clear = brighten_if_dark(night).astype(int)
+    assert clear[320, 202, 0] - clear[320, 196, 0] >= 25
+    # The light stands out less from its vehicle than it did.
+    assert clear[320, 640, 0] / clear[320, 625, 0] < 255 / 60
 
 
 def test_pieces_of_a_stopped_vehicle_become_one_continuous_track():
@@ -343,3 +354,25 @@ def test_autorickshaw_stand_beside_the_road_is_not_part_of_the_queue():
     alone, crowded = (investigate(two_way_traffic(stop=60) + extra) for extra in ([], stand))
     assert crowded[1].start_seconds == pytest.approx(alone[1].start_seconds, abs=2)
     assert crowded[2].suspected_track_id == alone[2].suspected_track_id
+
+
+def test_vehicle_parked_across_the_road_does_not_look_like_a_signal():
+    parked = [seen(5000, t / 2, 500, y=130, name="autorickshaw") for t in range(20, 720)]
+    # Nothing else is on the other side when the jam begins.
+    rows = [o for o in two_way_traffic(stop=60) if o.track_id < 1000 or not 40 < o.timestamp < 90]
+    _, jam, cause = investigate(rows + parked)
+    assert jam.detected and cause.type == "stalled_vehicle"
+
+
+def test_track_split_by_a_passing_motorbike_is_joined_when_the_object_never_left():
+    before = [seen(1, t / 5, 300) for t in range(200)]
+    # Its last boxes stretch towards the motorbike that drives off in front of it.
+    stretched = [
+        seen(1, t / 5, 300).model_copy(update={"bbox": (262.0, 270.0, 348.0, 350.0)})
+        for t in range(200, 230)
+    ]
+    after = [seen(2, t / 5, 300) for t in range(231, 500)]
+    rows = before + stretched + after
+    here = StoppedObject((270, 270, 330, 330), 0, 100)
+    assert len({o.track_id for o in join_stopped_tracks(rows, [here])}) == 1
+    assert len({o.track_id for o in join_stopped_tracks(rows, [])}) == 2

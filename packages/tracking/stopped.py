@@ -128,11 +128,17 @@ def join_stopped_tracks(
             if gap <= -OVERLAP_SECONDS or box is None or head_box is None:
                 continue
             same_place = _same_place(box, rows[:50], head_box)
-            if same_place < 0.6 or (best and same_place <= best[0]):
-                continue
             seen_throughout = any(
                 s.end >= first.timestamp for s in _objects_at(stopped, box, earlier[-1].timestamp)
             )
+            if seen_throughout:
+                # A vehicle passing in front stretches the last boxes. If the picture shows that
+                # the same object never left, where it stood before that counts as well.
+                usual = _resting_box(earlier[-150:])
+                if usual:
+                    same_place = max(same_place, _same_place(usual, rows[:50], head_box))
+            if same_place < 0.6 or (best and same_place <= best[0]):
+                continue
             limit = max_gap if first.object_type == earlier[-1].object_type else max_gap / 2
             if gap <= limit or seen_throughout:
                 best = (same_place, i)
@@ -179,12 +185,21 @@ def _arrival(
     if len(head) < 5 or not still(head):
         return None
     first = head[0]
-    starts = [
-        s.start
-        for s in _objects_at(stopped, _median_box(head), first.timestamp)
-        if s.start < first.timestamp - 0.5
-    ]
+    there = _objects_at(stopped, _median_box(head), first.timestamp)
+    starts = [s.start for s in there if s.start < first.timestamp - 0.5]
     if not starts:
+        # Detected as soon as it stopped, but not while it drove up, which is common at night.
+        # A second box on a vehicle that already has a track is no arrival.
+        earlier = stamps[stamps < first.timestamp - 1e-6]
+        again = any(
+            _shared(o.bbox, first.bbox)[1] >= 0.5
+            for other in joined
+            if other is not rows
+            for o in other
+            if 0 < o.timestamp - first.timestamp <= 1
+        )
+        if there and len(earlier) and not again:
+            return first.model_copy(update={"timestamp": float(earlier[-1]), "inferred": True})
         return None
     arrived = float(stamps[np.argmin(np.abs(stamps - min(starts)))])
     box = _median_box(head)
@@ -192,8 +207,8 @@ def _arrival(
     for other in joined:
         if other is rows or other[0].timestamp >= first.timestamp or other[-1].timestamp < arrived:
             continue
-        there = [o for o in other if arrived <= o.timestamp < first.timestamp]
-        if sum(_shared(o.bbox, box)[0] >= 0.35 for o in there) >= 5:
+        rows_there = [o for o in other if arrived <= o.timestamp < first.timestamp]
+        if sum(_shared(o.bbox, box)[0] >= 0.35 for o in rows_there) >= 5:
             return None
     return first.model_copy(update={"timestamp": arrived, "inferred": True})
 

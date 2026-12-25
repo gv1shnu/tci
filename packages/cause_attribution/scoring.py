@@ -83,6 +83,17 @@ def same_place(a: Observation, b: Observation) -> bool:
     return width * height >= 0.8 * smaller
 
 
+def came_from_elsewhere(rows: list[Observation]) -> bool:
+    """Whether a road user was first seen clearly away from where it spent most of its time.
+
+    Speed is no guide here: a parked vehicle's box jitters, most of all at night.
+    """
+    centers = np.array([center(o) for o in rows])
+    width = float(np.median([o.bbox[2] - o.bbox[0] for o in rows]))
+    first, usual = np.median(centers[:5], axis=0), np.median(centers, axis=0)
+    return float(np.linalg.norm(first - usual)) >= 0.5 * width
+
+
 # Roadside objects a detector reports; they never move, so they never head a queue.
 FIXTURES = {"traffic light", "stop sign"}
 
@@ -112,6 +123,8 @@ def rank_candidates(
     region = next((r for r in regions if r.id == incident.region), None)
     direction = np.array(region.direction if region else [0, -1], dtype=float)
     direction /= np.linalg.norm(direction)
+    # Parked vehicles are no sign that a signal has halted the other lanes.
+    drove = {tid for tid, rows in history.items() if came_from_elsewhere(rows)}
     candidates = []
     resting: dict[int, Observation] = {}
     for tid, rows in grouped.items():
@@ -196,7 +209,10 @@ def rank_candidates(
                 and o.movement != "unmeasured"
                 for o in same_lane
             )
-            if stopped is not None and was_moving:
+            # In the dark a vehicle may be recognised only once it has stopped. The stopped-object
+            # finder still shows that it was not there before.
+            arrived = other_rows[0].inferred and other_rows[0].timestamp > stopped_at + 0.3
+            if stopped is not None and (was_moving or arrived):
                 followers += 1
                 upstream_stops.append(
                     (stopped.timestamp, -float(np.dot(center(stopped) - center(first), direction)))
@@ -223,6 +239,7 @@ def rank_candidates(
             if o.region not in {incident.region, "outside"}
             and start <= o.timestamp <= start + 3
             and o.object_type in VEHICLES
+            and o.track_id in drove
         ]
         scores = {
             "temporal_precedence": precedence,
