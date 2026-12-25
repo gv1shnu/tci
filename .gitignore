@@ -31,3 +31,4 @@ test-results/
 !site/media/*.mp4
 !site/media/*.jpg
 !docs/previews/sim3d_*.gif
+!docs/previews/*.mp4

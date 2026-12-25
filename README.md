@@ -53,6 +53,10 @@ These clips were used while building the feature, so they show that it works in 
 
 ### Generated breakdown clips
 
+[![Four generated breakdowns, by night, dusk and day, each with the suspected cause highlighted](docs/previews/breakdown_day_night.gif)](docs/previews/breakdown_day_night.mp4)
+
+The pipeline picked each highlighted vehicle itself. Click for the full 20-second video, played at twice real speed. Number plates are blurred.
+
 To test more variety, 26 six-minute clips were generated the same way, with a random broken-down vehicle (car, or van, truck or bus), lane, direction, stopping place, time, traffic level and light (day, dusk or night). Broken-down vehicles have no lights on. Each batch was scored before anything was changed because of it. "Right" means that the named vehicle's box matches the broken-down one.
 
 | Batch | Code | Right | No cause named | Wrong vehicle |
@@ -65,7 +69,7 @@ The code from before the fixes gets 4 of 8 right on batch 2 and 6 of 8 on batch 
 
 All of these clips share one road, one camera and one day's vehicles. They test how robust the method is, not how accurate it is on other cameras. No cause has yet been confirmed on real, unedited footage.
 
-The clips are not included in this repository. Three of the US clips come from the AI City Challenge 2021 anomaly dataset.
+Apart from this preview, the clips are not included in this repository. Three of the US clips come from the AI City Challenge 2021 anomaly dataset.
 
 ## Rendered 3D showcase
 
