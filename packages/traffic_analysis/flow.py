@@ -7,7 +7,7 @@ import numpy as np
 
 from packages.shared.schemas import Observation, Point, Region
 from packages.tracking.motion import calculate_motion, center
-from packages.tracking.stopped import join_stopped_tracks, unidentified_objects
+from packages.tracking.stopped import join_stopped_tracks, still, travelled, unidentified_objects
 from packages.vision.detector import VEHICLES
 from packages.vision.stopped import StoppedObject
 
@@ -93,6 +93,48 @@ def infer_regions(
     return regions, membership
 
 
+def roadside(
+    observations: list[Observation], regions: list[Region], membership: dict[int, str]
+) -> set[int]:
+    """Tracks that stood beside the road from the start while traffic went past them.
+
+    An autorickshaw stand or a billboard is not a queue. A vehicle that already blocked the
+    road when the video opened is different: others drive up behind it.
+    """
+    if not observations:
+        return set()
+    opening = min(o.timestamp for o in observations)
+    tracks: dict[int, list[Observation]] = defaultdict(list)
+    for o in observations:
+        tracks[o.track_id].append(o)
+    boxes = {i: np.array([o.bbox for o in rows]) for i, rows in tracks.items()}
+    moving = {i for i, rows in tracks.items() if len(rows) >= 5 and travelled(boxes[i])}
+    found = set()
+    for region in regions:
+        ahead = np.array(region.direction, dtype=float)
+        ahead /= np.linalg.norm(ahead)
+        members = [i for i in tracks if membership.get(i) == region.id]
+        paths = [
+            (boxes[i][:, :2] + boxes[i][:, 2:]) / 2
+            for i in members
+            if i in moving and tracks[i][0].object_type in VEHICLES
+        ]
+        for i in members:
+            if i in moving or tracks[i][0].timestamp > opening + 2 or not still(tracks[i]):
+                continue
+            x1, y1, x2, y2 = np.median(boxes[i], axis=0)
+            spot, size = np.array([(x1 + x2) / 2, (y1 + y2) / 2]), max(x2 - x1, y2 - y1)
+            passed = behind = 0
+            for path in paths:
+                along = (path - spot) @ ahead
+                across = np.abs((path - spot) @ [-ahead[1], ahead[0]])
+                passed += bool(along.min() < 0 < along.max())
+                behind += bool(np.any((along > -2 * size) & (along < 0) & (across < size / 2)))
+            if passed >= 5 and behind <= 0.1 * passed:
+                found.add(i)
+    return found
+
+
 def describe_movement(
     observations: list[Observation],
     stopped: list[StoppedObject],
@@ -112,6 +154,8 @@ def describe_movement(
     membership = None
     if not regions:
         regions, membership = infer_regions(observations, width, height)
+        for track_id in roadside(observations, regions, membership):
+            membership[track_id] = "outside"
     return calculate_motion(observations, regions, width, height, cfg, membership), regions
 
 

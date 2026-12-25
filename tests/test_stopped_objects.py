@@ -332,3 +332,14 @@ def test_glimpse_of_a_vehicle_on_open_road_is_not_a_roadside_object():
     beside_it = [seen(5001, t / 2, 500, y=380, name="truck") for t in range(100, 120)]
     found = still_sightings(traffic + on_the_road + beside_it)
     assert [box for box, _, _ in found] == [beside_it[0].bbox]
+
+
+def test_autorickshaw_stand_beside_the_road_is_not_part_of_the_queue():
+    stand = [
+        seen(5000 + n, t / 2, 420 + n * 75, y=345, name="autorickshaw")
+        for n in range(4)
+        for t in range(720)
+    ]
+    alone, crowded = (investigate(two_way_traffic(stop=60) + extra) for extra in ([], stand))
+    assert crowded[1].start_seconds == pytest.approx(alone[1].start_seconds, abs=2)
+    assert crowded[2].suspected_track_id == alone[2].suspected_track_id

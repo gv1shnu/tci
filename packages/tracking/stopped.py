@@ -37,7 +37,7 @@ def _median_box(rows: list[Observation]) -> Box:
     return float(x1), float(y1), float(x2), float(y2)
 
 
-def _still(rows: list[Observation]) -> bool:
+def still(rows: list[Observation]) -> bool:
     """Whether the box mostly stayed in one place, ignoring a few stray boxes."""
     box = _median_box(rows)
     return sum(_shared(box, o.bbox)[0] >= 0.6 for o in rows) >= 0.8 * len(rows)
@@ -49,7 +49,7 @@ def _resting_box(*choices: list[Observation]) -> Box | None:
     A longer group comes first so that a last box that slipped onto a passing car
     is outvoted.
     """
-    return next((_median_box(rows) for rows in choices if _still(rows)), None)
+    return next((_median_box(rows) for rows in choices if still(rows)), None)
 
 
 def _same_place(rest: Box, head: list[Observation], box: Box) -> float:
@@ -176,7 +176,7 @@ def _arrival(
 ) -> Observation | None:
     """When a vehicle was already stopped at first detection, the moment it really arrived."""
     head = rows[:5]
-    if len(head) < 5 or not _still(head):
+    if len(head) < 5 or not still(head):
         return None
     first = head[0]
     starts = [
@@ -222,7 +222,7 @@ def _held(
     return rows
 
 
-def _travelled(boxes: np.ndarray) -> bool:
+def travelled(boxes: np.ndarray) -> bool:
     """Whether a track covered at least half its own width."""
     centers = (boxes[:, :2] + boxes[:, 2:]) / 2
     return float(np.hypot(*np.ptp(centers, axis=0))) >= 0.5 * float(
@@ -243,11 +243,11 @@ def still_sightings(observations: list[Observation]) -> list[tuple[Box, float, f
     moving = [
         boxes[i]
         for i, rows in tracks.items()
-        if rows[0].object_type in VEHICLES and len(rows) >= 5 and _travelled(boxes[i])
+        if rows[0].object_type in VEHICLES and len(rows) >= 5 and travelled(boxes[i])
     ]
     result = []
     for rows in tracks.values():
-        if rows[-1].timestamp - rows[0].timestamp < 5 or not _still(rows):
+        if rows[-1].timestamp - rows[0].timestamp < 5 or not still(rows):
             continue
         x1, y1, x2, y2 = box = _median_box(rows)
         through = 0
@@ -269,7 +269,7 @@ def unidentified_objects(
     boxes = np.array([o.bbox for o in vehicles])
     ids = np.array([o.track_id for o in vehicles])
     times = np.array([o.timestamp for o in vehicles])
-    moving = np.isin(ids, [i for i in set(ids.tolist()) if _travelled(boxes[ids == i])])
+    moving = np.isin(ids, [i for i in set(ids.tolist()) if travelled(boxes[ids == i])])
     everyone = np.array([o.bbox for o in observations])
     all_times = np.array([o.timestamp for o in observations])
     stamps = np.unique(all_times)
