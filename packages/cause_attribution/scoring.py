@@ -87,6 +87,40 @@ def same_place(a: Observation, b: Observation) -> bool:
 FIXTURES = {"traffic light", "stop sign"}
 
 
+def bypassed(
+    rival: list[Observation],
+    subject: Observation,
+    stopped_at: float,
+    opening: float,
+    history: dict[int, list[Observation]],
+    direction: np.ndarray,
+    cfg: dict,
+) -> bool:
+    """Whether a rival stood there from the start while traffic kept driving past it.
+
+    Parked vehicles and billboards at the roadside do this. The subject must also have
+    stopped well clear of the rival, because otherwise it may be waiting behind it.
+    """
+    here = next((o for o in rival if o.stationary_duration > 0), None)
+    if here is None or here.timestamp - here.stationary_duration > opening + 2:
+        return False
+    if stopped_at - opening < cfg["stationary_seconds"]:
+        return False
+    size = max(subject.bbox[2] - subject.bbox[0], subject.bbox[3] - subject.bbox[1])
+    if np.linalg.norm(center(here) - center(subject)) < 2 * size:
+        return False
+    line = float(np.dot(center(here), direction))
+    passed = 0
+    for rows in history.values():
+        if rows is rival or rows[0].object_type not in VEHICLES or rows[0].region != here.region:
+            continue
+        ahead = [
+            float(np.dot(center(o), direction)) - line for o in rows if o.timestamp < stopped_at
+        ]
+        passed += bool(ahead) and ahead[0] < 0 < ahead[-1]
+    return passed >= 5
+
+
 def rank_candidates(
     observations: list[Observation],
     incident: Congestion,
@@ -157,6 +191,7 @@ def rank_candidates(
         prior_downstream = any(
             other_id != tid
             and other_rows[0].object_type not in FIXTURES
+            and not bypassed(other_rows, first, stopped_at, opening, history, direction, cfg)
             and any(
                 p.region == incident.region
                 and p.stationary_duration >= cfg["stationary_seconds"]

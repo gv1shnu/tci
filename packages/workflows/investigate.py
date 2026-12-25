@@ -34,6 +34,7 @@ from packages.shared.schemas import (
 )
 from packages.shared.storage import storage
 from packages.tracking.motion import summarize_tracks
+from packages.tracking.stopped import still_sightings
 from packages.traffic_analysis.congestion import detect_congestion
 from packages.traffic_analysis.flow import as_whole_road, describe_movement
 from packages.vision.detector import VEHICLES, DetectorTracker, detector
@@ -196,7 +197,7 @@ class Investigation:
                 raise ValueError("Video ended prematurely during decoding")
         finally:
             cap.release()
-        self.stopped = finder.find()
+        self.stopped = finder.find() + finder.standing(still_sightings(self.observations))
         self.checkpoint(
             "detect_and_track",
             {

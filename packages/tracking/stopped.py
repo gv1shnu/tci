@@ -230,6 +230,35 @@ def _travelled(boxes: np.ndarray) -> bool:
     )
 
 
+def still_sightings(observations: list[Observation]) -> list[tuple[Box, float, float]]:
+    """The place, first and last sighting of still objects that no traffic drives through.
+
+    A detector also glimpses vehicles in empty stretches of road, and such a spot looks the
+    same as ever too. What sets a billboard or parked vehicle apart is that others go round it.
+    """
+    tracks: dict[int, list[Observation]] = defaultdict(list)
+    for o in observations:
+        tracks[o.track_id].append(o)
+    boxes = {i: np.array([o.bbox for o in rows]) for i, rows in tracks.items()}
+    moving = [
+        boxes[i]
+        for i, rows in tracks.items()
+        if rows[0].object_type in VEHICLES and len(rows) >= 5 and _travelled(boxes[i])
+    ]
+    result = []
+    for rows in tracks.values():
+        if rows[-1].timestamp - rows[0].timestamp < 5 or not _still(rows):
+            continue
+        x1, y1, x2, y2 = box = _median_box(rows)
+        through = 0
+        for other in moving:
+            cx, cy = (other[:, 0] + other[:, 2]) / 2, (other[:, 1] + other[:, 3]) / 2
+            through += bool(np.any((x1 < cx) & (cx < x2) & (y1 < cy) & (cy < y2)))
+        if through < 3:
+            result.append((box, rows[0].timestamp, rows[-1].timestamp))
+    return result
+
+
 def unidentified_objects(
     observations: list[Observation], stopped: list[StoppedObject]
 ) -> list[Observation]:

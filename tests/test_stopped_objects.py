@@ -8,7 +8,12 @@ import pytest
 from packages.cause_attribution.scoring import rank_candidates, select_cause
 from packages.shared.config import thresholds
 from packages.shared.schemas import Observation
-from packages.tracking.stopped import UNIDENTIFIED, join_stopped_tracks, unidentified_objects
+from packages.tracking.stopped import (
+    UNIDENTIFIED,
+    join_stopped_tracks,
+    still_sightings,
+    unidentified_objects,
+)
 from packages.traffic_analysis.congestion import detect_congestion
 from packages.traffic_analysis.flow import as_whole_road, describe_movement, infer_regions
 from packages.vision.enhance import brighten_if_dark
@@ -286,3 +291,44 @@ def test_queued_vehicle_with_a_roughly_timed_arrival_does_not_rival_the_blocker(
     ]
     queue = [StoppedObject((495, 270, 555, 330), 58, 360)]
     assert investigate(late, queue)[2].suspected_track_id == blocker
+
+
+def test_finder_tells_what_was_always_there_from_what_arrived():
+    rng = np.random.default_rng(4)
+    ground = rng.normal(120, 2, (270, 480))
+    ground[60:100, 20:80] += rng.choice([-50, 50], (40, 60))  # a billboard
+    finder = StoppedObjectFinder()
+    for tick in range(600):
+        image = ground + rng.normal(0, 3, ground.shape)
+        if tick >= 250:
+            image[180:210, 200:245] += 60
+            image[186:200, 210:235] -= 40
+        finder.add(np.repeat(image.clip(0, 255).astype(np.uint8)[..., None], 3, 2), tick / 5)
+    billboard, vehicle = (20.0, 60.0, 80.0, 100.0), (200.0, 180.0, 245.0, 210.0)
+    found = finder.standing([(billboard, 60.0, 100.0), (vehicle, 60.0, 100.0)])
+    assert [(s.bbox, s.start) for s in found] == [(billboard, 0.0)]
+
+
+def test_billboard_noticed_late_does_not_excuse_the_blocker():
+    # Beside the road further on, and called a truck only from just before the breakdown.
+    board = [seen(5000, t / 2, 900, y=330, name="truck") for t in range(100, 720)]
+    rows = two_way_traffic(stop=60) + board
+    assert investigate(rows)[2].type == "unknown"
+    _, jam, cause = investigate(rows, [StoppedObject(board[0].bbox, 0.0, 360.0)])
+    assert jam.detected and cause.type == "stalled_vehicle"
+    assert cause.suspected_track_id != 5000
+
+
+def test_vehicle_that_blocked_the_road_from_the_start_still_counts():
+    # Everything queues behind it, so the first follower must not be blamed instead.
+    first = [seen(5000, t / 2, 680) for t in range(720)]
+    _, _, cause = investigate(two_way_traffic(stop=60) + first)
+    assert cause.type == "unknown"
+
+
+def test_glimpse_of_a_vehicle_on_open_road_is_not_a_roadside_object():
+    traffic = two_way_traffic(seconds=120)
+    on_the_road = [seen(5000, t / 2, 500, size=120, name="truck") for t in range(100, 120)]
+    beside_it = [seen(5001, t / 2, 500, y=380, name="truck") for t in range(100, 120)]
+    found = still_sightings(traffic + on_the_road + beside_it)
+    assert [box for box, _, _ in found] == [beside_it[0].bbox]

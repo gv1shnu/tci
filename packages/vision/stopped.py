@@ -13,11 +13,12 @@ import numpy as np
 
 WORK_WIDTH = 480
 CHUNK_SECONDS = 5.0
+Box = tuple[float, float, float, float]
 
 
 @dataclass
 class StoppedObject:
-    bbox: tuple[float, float, float, float]  # full-resolution pixels
+    bbox: Box  # full-resolution pixels
     start: float
     end: float
 
@@ -95,6 +96,32 @@ class StoppedObjectFinder:
                     )
                 )
         return self._distinct(found)
+
+    def standing(self, sightings: list[tuple[Box, float, float]]) -> list[StoppedObject]:
+        """Which of these still boxes, each with its first and last sighting, were always there.
+
+        A detector may notice a billboard or a parked vehicle only now and then. When the spot
+        already looked the same as the video opened, nothing arrived there.
+        """
+        found = []
+        opening = np.median(np.stack(self.images[:4]), axis=0) if self.images else None
+        contrast = self._visible_contrast()
+        for box, first, last in sightings:
+            x1, y1, x2, y2 = (round(v / self.scale) for v in box)
+            spot = np.s_[max(0, y1) : y2, max(0, x1) : x2]
+            seen = [
+                image[spot]
+                for image, (start, end) in zip(self.images, self.times, strict=True)
+                if start <= last and end >= first
+            ]
+            if opening is None or not seen or seen[0].size < 24:
+                continue
+            before, now = opening[spot], np.median(np.stack(seen), axis=0)
+            if min(before.std(), now.std()) < 1e-6 or np.mean(np.abs(now - before)) > contrast:
+                continue
+            if np.corrcoef(before.ravel(), now.ravel())[0, 1] >= 0.8:
+                found.append(StoppedObject(box, self.times[0][0], last))
+        return found
 
     def _visible_contrast(self) -> float:
         """The smallest brightness change worth trusting, given how steady the picture is.
