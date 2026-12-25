@@ -69,7 +69,20 @@ The code from before the fixes gets 4 of 8 right on batch 2 and 6 of 8 on batch 
 
 All of these clips share one road, one camera and one day's vehicles. They test how robust the method is, not how accurate it is on other cameras. No cause has yet been confirmed on real, unedited footage.
 
-Apart from this preview, the clips are not included in this repository. Three of the US clips come from the AI City Challenge 2021 anomaly dataset.
+#### An Indian junction
+
+Twelve more clips were generated the same way from a one-minute video of a real Indian junction, with cars, motorbikes and autorickshaws.
+
+| Batch | Right | No cause named | Wrong vehicle |
+|---|---|---|---|
+| 1 (6 breakdowns by day, dusk and night) | 4 | 2 | 0 |
+| 2 (3 breakdowns, all at night, after fixing batch 1) | 2 | 1 | 0 |
+
+These clips led to two main changes. Vehicles parked beside the road, such as at an autorickshaw stand, no longer count as part of the queue. Very dark frames are now evened out before detection, so that headlight glare hides less: on 27 sample frames from three night clips, the share of vehicles found rose from 29% to 71%. A daytime clip of the same junction reached 94%.
+
+The current code gets 8 of the 9 right, after being adjusted on them. In the remaining one, only one vehicle was seen stopping behind the broken-down car, so no cause is named. No vehicle was blamed in the two red-light clips or the one with crawling traffic.
+
+Apart from the preview above, the clips are not included in this repository. Three of the US clips come from the AI City Challenge 2021 anomaly dataset.
 
 ## Rendered 3D showcase
 

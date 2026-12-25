@@ -376,3 +376,21 @@ def test_track_split_by_a_passing_motorbike_is_joined_when_the_object_never_left
     here = StoppedObject((270, 270, 330, 330), 0, 100)
     assert len({o.track_id for o in join_stopped_tracks(rows, [here])}) == 1
     assert len({o.track_id for o in join_stopped_tracks(rows, [])}) == 2
+
+
+def test_of_two_boxes_on_one_vehicle_the_one_really_seen_is_kept():
+    rows = two_way_traffic(stop=60)
+    name = investigate(rows)[2].suspected_track_id
+    # A loose box round the same vehicle, seen for a moment and then filled in.
+    loose = [
+        o.model_copy(
+            update={
+                "track_id": 5000,
+                "bbox": (o.bbox[0] - 10, o.bbox[1] - 30, o.bbox[2] + 300, o.bbox[3] + 30),
+                "inferred": o.timestamp > 75,
+            }
+        )
+        for o in rows
+        if o.track_id == name
+    ]
+    assert investigate(rows + loose)[2].suspected_track_id == name

@@ -294,14 +294,30 @@ def rank_candidates(
                 explanation=explanation,
             )
         )
+    sightings = {tid: sum(not o.inferred for o in rows) for tid, rows in history.items()}
     ranked: list[Candidate] = []
     for candidate in sorted(candidates, key=lambda c: c.cause_confidence, reverse=True):
         # One vehicle detected twice must not compete with itself.
-        if not any(
-            same_place(resting[candidate.candidate_track_id], resting[better.candidate_track_id])
-            for better in ranked
-        ):
+        twin = next(
+            (
+                i
+                for i, better in enumerate(ranked)
+                if same_place(
+                    resting[candidate.candidate_track_id], resting[better.candidate_track_id]
+                )
+            ),
+            None,
+        )
+        if twin is None:
             ranked.append(candidate)
+        elif (
+            candidate.cause_confidence >= cfg["cause_threshold"]
+            and sightings[candidate.candidate_track_id]
+            > 2 * sightings[ranked[twin].candidate_track_id]
+        ):
+            # Both boxes hold up, so keep the one the detector really saw most of the time.
+            ranked[twin] = candidate
+    ranked.sort(key=lambda c: c.cause_confidence, reverse=True)
     return ranked[:10]
 
 
