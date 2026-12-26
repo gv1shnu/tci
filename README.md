@@ -315,4 +315,4 @@ Highest-value next work: an Indian camera holdout dataset with temporal cause la
 
 ## Licence
 
-No project licence has been selected. Ultralytics YOLO uses AGPL-3.0 or enterprise terms, which require a licensing decision before an MIT release. The IISc vehicle weights use Apache 2.0, the plate model is marked MIT, and the UVH-26 validation data uses CC BY 4.0. Rendered previews use credited CC BY 4.0 models and CC0 environment assets. See [data and model provenance](docs/data-sources.md) and [3D asset credits](docs/sim3d-assets.md) for authors, sources and attribution requirements.
+[AGPL-3.0](LICENSE), copyright 2026 Vishnu Gandarapu. This matches Ultralytics YOLO, which the detector uses under the same licence. The IISc vehicle weights use Apache 2.0, the plate model is marked MIT, and the UVH-26 validation data uses CC BY 4.0. Rendered previews use credited CC BY 4.0 models and CC0 environment assets. See [data and model provenance](docs/data-sources.md) and [3D asset credits](docs/sim3d-assets.md) for authors, sources and attribution requirements.
