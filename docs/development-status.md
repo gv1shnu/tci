@@ -1,5 +1,7 @@
 # Development status
 
+For the latest results and next steps, see [findings and to-do](findings-and-todo.md).
+
 Short, current development status. The requirements and product vision are in
 [`docs/project-brief.md`](project-brief.md); the first-handoff audit is in
 [`docs/development-handoff.md`](development-handoff.md). This file is the up-to-date entry point.

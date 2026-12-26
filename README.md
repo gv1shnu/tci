@@ -14,6 +14,8 @@ Built with Indian mixed traffic in mind: configurable road regions and direction
 
 Shorter clips are rejected because a few seconds of stopped traffic may only be a red light. A jam must last about two minutes before it is reported.
 
+**Where things stand:** see [findings and to-do](docs/findings-and-todo.md).
+
 ## Checks on real video
 
 Seven real clips, each over six minutes. The four US clips had the road drawn; the others had no lanes drawn.
@@ -369,4 +371,4 @@ Highest-value next work: an Indian camera holdout dataset with temporal cause la
 
 ## Further documentation
 
-[Architecture](docs/architecture.md) · [Cause attribution](docs/cause-attribution.md) · [Plate recognition](docs/plate-recognition.md) · [Privacy/security](docs/privacy-and-security.md) · [Evaluation](docs/evaluation.md) · [Demo walkthrough](docs/demo-script.md) · [Data/model provenance](docs/data-sources.md)
+[Findings and to-do](docs/findings-and-todo.md) · [Architecture](docs/architecture.md) · [Cause attribution](docs/cause-attribution.md) · [Plate recognition](docs/plate-recognition.md) · [Privacy/security](docs/privacy-and-security.md) · [Evaluation](docs/evaluation.md) · [Demo walkthrough](docs/demo-script.md) · [Data/model provenance](docs/data-sources.md)
