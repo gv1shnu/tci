@@ -24,8 +24,10 @@ class Settings(BaseSettings):
     inference_fps: float = Field(default=5, ge=0.5, le=30)
     retention_days: int = Field(default=7, ge=1, le=3650)
     cors_origins: list[str] = [
-        "http://localhost:5173", "http://127.0.0.1:5173",
-        "http://localhost:8080", "http://127.0.0.1:8080",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
     ]
     ocr_enabled: bool = True
     model_download_allowed: bool = False
