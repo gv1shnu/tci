@@ -1,5 +1,14 @@
 # Traffic Cause Investigator
 
+![Python](https://img.shields.io/badge/python-3.12-3776AB)
+![FastAPI](https://img.shields.io/badge/FastAPI-Celery%20%2B%20Redis-009688)
+![Vision](https://img.shields.io/badge/vision-YOLO%20%2B%20OpenCV-5C3EE8)
+![PyTorch](https://img.shields.io/badge/pytorch-2-EE4C2C)
+![React](https://img.shields.io/badge/react-19-61DAFB)
+![TypeScript](https://img.shields.io/badge/typescript-5.7-3178C6)
+![PostgreSQL](https://img.shields.io/badge/postgres-16-4169E1)
+![Docker](https://img.shields.io/badge/docker-compose-2496ED)
+
 An evidence-first browser workspace for understanding sustained traffic congestion. Upload six to ten minutes of fixed-camera footage, define the road, follow an asynchronous investigation, inspect tracked subjects and evidence, then record a human review.
 
 Built with Indian mixed traffic in mind: configurable road regions and directions, relative movement rather than uncalibrated speed claims, Indian registration formats including BH-series, and a public Bengaluru CCTV detection evaluation. Two public pretrained detectors run together: a general YOLO model and an Indian-traffic model from IISc. This repository does **not** claim field-validated Indian causal or plate-recognition accuracy.
